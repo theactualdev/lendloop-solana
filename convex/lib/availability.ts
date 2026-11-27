@@ -21,14 +21,18 @@ export function isValidDate(value: string): boolean {
   );
 }
 
-/** Approved and not yet returned: the loan holds the tool for its dates. */
+/**
+ * Approved (funded) or waiting for its deposit, and not yet returned: the loan
+ * holds the tool for its dates. An unfunded approval blocks its dates until it is
+ * funded, cancelled or expires.
+ */
 export function isHolding(loan: Doc<"loans">): boolean {
-  return loan.status === "approved" && loan.returnedAt === undefined;
+  return (loan.status === "approved" || loan.status === "awaiting_deposit") && loan.returnedAt === undefined;
 }
 
-/** On loan when an approved, unreturned loan has started on or before today. */
+/** On loan when a funded, unreturned loan has started on or before today. */
 export function isOnLoan(loans: Doc<"loans">[], today: string): boolean {
-  return loans.some((l) => isHolding(l) && l.startDate <= today);
+  return loans.some((l) => l.status === "approved" && l.returnedAt === undefined && l.startDate <= today);
 }
 
 /** True when the inclusive ranges share at least one day. */

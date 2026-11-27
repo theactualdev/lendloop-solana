@@ -13,7 +13,14 @@ export type ErrorCode =
   | "TOOL_ON_LOAN"
   | "REQUEST_EXPIRED"
   | "LOAN_STARTED"
-  | "RATE_LIMITED";
+  | "RATE_LIMITED"
+  | "WALLET_REQUIRED"
+  | "WALLET_LINK_EXPIRED"
+  | "WALLET_SIGNATURE_INVALID"
+  | "WALLET_TAKEN"
+  | "WALLET_LOCKED"
+  | "ESCROW_UNVERIFIED"
+  | "RPC_UNAVAILABLE";
 
 /**
  * ensureUser's message when the Clerk token carries no email (the Clerk ->

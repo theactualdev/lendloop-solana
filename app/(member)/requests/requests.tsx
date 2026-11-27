@@ -18,11 +18,13 @@ import { cn } from "@/lib/utils";
 
 type Tab = "active" | "past";
 
-const isActive = (loan: LoanView) => loan.status === "pending" || loan.status === "approved";
+const isActive = (loan: LoanView) =>
+  loan.status === "pending" || loan.status === "awaiting_deposit" || loan.status === "approved";
 
 /** Overdue first, then what you hold now, what's coming, then pending. */
 function rank(loan: LoanView, today: string): number {
   if (loan.overdue) return 0;
+  if (loan.status === "awaiting_deposit") return 1;
   if (loan.status === "approved") return loan.startDate <= today ? 1 : 2;
   return 3;
 }

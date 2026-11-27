@@ -22,10 +22,12 @@ export function requestStep(
   switch (loan.status) {
     case "pending":
       return `Waiting for ${lender} to answer`;
+    case "awaiting_deposit":
+      return `${Lender} approved. Deposit to activate the loan.`;
     case "approved":
       if (loan.overdue) return `This was due back ${shortDay(loan.endDate)}. Return it to ${lender}.`;
       if (loan.startDate > today) {
-        return `Pick it up from ${lender} on ${weekdayDay(loan.startDate)}. You can cancel until then.`;
+        return `Deposit locked. Pick it up from ${lender} on ${weekdayDay(loan.startDate)}.`;
       }
       return `You have it until ${shortDay(loan.endDate)}. Return it to ${lender}.`;
     case "declined":
@@ -33,9 +35,13 @@ export function requestStep(
     case "cancelled":
       return cancelledStep(loan.activity ?? [], Lender);
     case "returned":
-      return `Returned to ${lender}.`;
+      return `Returned to ${lender}. Deposit released.`;
     case "expired":
-      return "The dates passed before it was answered.";
+      return "The dates passed before it was answered or funded.";
+    case "defaulted":
+      return `Not returned in time: ${lender} claimed the deposit.`;
+    case "reclaimed":
+      return "You reclaimed your deposit after the lender's claim window.";
   }
 }
 

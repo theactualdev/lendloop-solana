@@ -17,11 +17,14 @@ import type * as email_brevo from "../email/brevo.js";
 import type * as email_direct from "../email/direct.js";
 import type * as email_reminders from "../email/reminders.js";
 import type * as email_templates from "../email/templates.js";
+import type * as escrow from "../escrow.js";
+import type * as escrowRecords from "../escrowRecords.js";
 import type * as http from "../http.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_availability from "../lib/availability.js";
 import type * as lib_constants from "../lib/constants.js";
 import type * as lib_errors from "../lib/errors.js";
+import type * as lib_escrow from "../lib/escrow.js";
 import type * as lib_loanQueries from "../lib/loanQueries.js";
 import type * as lib_loanRules from "../lib/loanRules.js";
 import type * as lib_loanView from "../lib/loanView.js";
@@ -38,6 +41,7 @@ import type * as retention from "../retention.js";
 import type * as seed from "../seed.js";
 import type * as tools from "../tools.js";
 import type * as users from "../users.js";
+import type * as wallet from "../wallet.js";
 
 import type {
   ApiFromModules,
@@ -55,11 +59,14 @@ declare const fullApi: ApiFromModules<{
   "email/direct": typeof email_direct;
   "email/reminders": typeof email_reminders;
   "email/templates": typeof email_templates;
+  escrow: typeof escrow;
+  escrowRecords: typeof escrowRecords;
   http: typeof http;
   "lib/auth": typeof lib_auth;
   "lib/availability": typeof lib_availability;
   "lib/constants": typeof lib_constants;
   "lib/errors": typeof lib_errors;
+  "lib/escrow": typeof lib_escrow;
   "lib/loanQueries": typeof lib_loanQueries;
   "lib/loanRules": typeof lib_loanRules;
   "lib/loanView": typeof lib_loanView;
@@ -76,6 +83,7 @@ declare const fullApi: ApiFromModules<{
   seed: typeof seed;
   tools: typeof tools;
   users: typeof users;
+  wallet: typeof wallet;
 }>;
 
 /**

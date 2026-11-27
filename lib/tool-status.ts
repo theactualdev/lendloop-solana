@@ -102,7 +102,7 @@ export function alreadyAsked(
   return (myLoans ?? []).some(
     (loan) =>
       loan.tool.shortCode === tool.shortCode &&
-      (loan.status === "pending" || loan.status === "approved") &&
+      (loan.status === "pending" || loan.status === "awaiting_deposit" || loan.status === "approved") &&
       touches(loan),
   );
 }

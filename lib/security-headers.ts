@@ -2,7 +2,8 @@
  * Security headers for every route (next.config.ts). Pure, so it is unit-tested.
  * The CSP follows Clerk's guidance (its scripts, frames and images, and its
  * abuse and fraud protection on *.protect.clerk.com, which sign-up needs) plus
- * Convex (HTTP and websocket). Next's inline bootstrap scripts need
+ * Convex (HTTP and websocket) and the Solana RPC the wallet and the escrow pages
+ * read (HTTP for requests, websocket for confirmations). Next's inline bootstrap scripts need
  * 'unsafe-inline'; a nonce-based policy would make every page dynamic, which
  * Cache Components is built to avoid. Development adds 'unsafe-eval' and local
  * websockets for Next's hot reload.
@@ -16,7 +17,18 @@ export type HeaderEnv = {
   clerkPublishableKey?: string;
   /** Extra hosts (space separated) for a custom Clerk domain, if the key does not give it. */
   clerkExtraHosts?: string;
+  /** NEXT_PUBLIC_SOLANA_RPC_URL, if set; devnet's public RPC is always allowed. */
+  solanaRpcUrl?: string;
 };
+
+export const DEVNET_RPC = "https://api.devnet.solana.com";
+
+/** An RPC's origin and its websocket twin (https -> wss), without path or query (API keys stay out). */
+function rpcOrigins(url: string | undefined): string[] {
+  const u = origin(url);
+  if (!u || (u.protocol !== "https:" && u.protocol !== "http:")) return [];
+  return [u.origin, `${u.protocol === "https:" ? "wss:" : "ws:"}//${u.host}`];
+}
 
 /** The Frontend API host encoded in a publishable key ("pk_test_<base64 of host$>"), or null. */
 export function clerkFrontendHost(key: string | undefined): string | null {
@@ -53,6 +65,7 @@ export function buildCsp(env: HeaderEnv): string {
     ? [convex.origin, `${convex.protocol === "https:" ? "wss:" : "ws:"}//${convex.host}`]
     : [];
   const dev = !env.production;
+  const solana = [...rpcOrigins(DEVNET_RPC), ...rpcOrigins(env.solanaRpcUrl)];
 
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
@@ -72,6 +85,7 @@ export function buildCsp(env: HeaderEnv): string {
       "https://*.convex.cloud",
       "wss://*.convex.cloud",
       ...convexSockets,
+      ...solana,
       ...(dev ? ["ws://localhost:*", "ws://127.0.0.1:*"] : []),
     ],
     "img-src": ["'self'", "https://img.clerk.com", "data:"],

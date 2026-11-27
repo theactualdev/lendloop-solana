@@ -1,23 +1,44 @@
 import { fail } from "./errors";
 import { addDays, isValidDate, overlaps } from "./availability";
 
-export type LoanStatus = "pending" | "approved" | "declined" | "cancelled" | "returned" | "expired";
-export type LoanAction = "approve" | "decline" | "cancel" | "withdraw" | "return";
+export type LoanStatus =
+  | "pending"
+  | "awaiting_deposit"
+  | "approved"
+  | "declined"
+  | "cancelled"
+  | "returned"
+  | "expired"
+  | "defaulted"
+  | "reclaimed";
+export type LoanAction = "approve" | "decline" | "cancel" | "withdraw" | "fund" | "return" | "claim" | "reclaim";
 export type LoanActor = "lender" | "borrower" | "admin";
 export type DateRange = { startDate: string; endDate: string };
 
 export const MAX_LOAN_DAYS = 30;
 
+/*
+ * Approving a request now asks the borrower for a deposit, held in the on-chain
+ * escrow. `approved` means "funded": the deposit is in escrow and the tool is out.
+ *
+ * `fund`, `return`, `claim` and `reclaim` follow an on-chain instruction, so only
+ * the escrow verification (convex/escrow.ts) applies them, after reading the loan
+ * account. A funded loan can't be cancelled or withdrawn: that would strand the
+ * deposit, so the lender releases it instead.
+ */
 const MOVES: { from: LoanStatus; action: LoanAction; to: LoanStatus; actors: LoanActor[] }[] = [
-  { from: "pending", action: "approve", to: "approved", actors: ["lender"] },
+  { from: "pending", action: "approve", to: "awaiting_deposit", actors: ["lender"] },
   { from: "pending", action: "decline", to: "declined", actors: ["lender"] },
   { from: "pending", action: "cancel", to: "cancelled", actors: ["borrower"] },
-  { from: "approved", action: "cancel", to: "cancelled", actors: ["borrower"] },
-  { from: "approved", action: "withdraw", to: "cancelled", actors: ["lender", "admin"] },
-  { from: "approved", action: "return", to: "returned", actors: ["lender", "admin"] },
+  { from: "awaiting_deposit", action: "fund", to: "approved", actors: ["borrower"] },
+  { from: "awaiting_deposit", action: "cancel", to: "cancelled", actors: ["borrower"] },
+  { from: "awaiting_deposit", action: "withdraw", to: "cancelled", actors: ["lender", "admin"] },
+  { from: "approved", action: "return", to: "returned", actors: ["lender"] },
+  { from: "approved", action: "claim", to: "defaulted", actors: ["lender"] },
+  { from: "approved", action: "reclaim", to: "reclaimed", actors: ["borrower"] },
 ];
 
-/** `expired` has no moves: it is terminal. The only legal moves. Wrong actor: FORBIDDEN. Anything else: INVALID_TRANSITION. */
+/** Terminal statuses have no moves. The only legal moves. Wrong actor: FORBIDDEN. Anything else: INVALID_TRANSITION. */
 export function nextStatus(status: LoanStatus, action: LoanAction, actor: LoanActor): LoanStatus {
   const move = MOVES.find((m) => m.from === status && m.action === action);
   if (!move) fail("INVALID_TRANSITION");

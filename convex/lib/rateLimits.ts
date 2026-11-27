@@ -15,6 +15,7 @@ export const LIMITS = {
   "loans.request": { kind: "token bucket", rate: 10, period: HOUR, capacity: 10 },
   "tools.create": { kind: "token bucket", rate: 10, period: DAY, capacity: 10 },
   "users.setMyName": { kind: "token bucket", rate: 20, period: HOUR, capacity: 20 },
+  "wallet.link": { kind: "token bucket", rate: 20, period: HOUR, capacity: 20 },
 } as const;
 
 export const rateLimiter = new RateLimiter(components.rateLimiter, LIMITS);

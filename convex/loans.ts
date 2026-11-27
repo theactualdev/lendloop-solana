@@ -15,6 +15,7 @@ import {
   type LoanActor,
 } from "./lib/loanRules";
 import { buildLoanView, firstName, type LoanView } from "./lib/loanView";
+import { depositOf, termsFor } from "./lib/escrow";
 import { enqueueLoanEvent } from "./automation/outbox";
 
 export type IncomingLoanView = LoanView & {
@@ -52,16 +53,13 @@ async function loadLoan(ctx: QueryCtx, loanId: Id<"loans">): Promise<Doc<"loans"
   return loan;
 }
 
-/** Ruling R34-1: an approved loan can only be called off while it has not started. */
-function assertNotStarted(loan: Doc<"loans">): void {
-  if (loan.startDate <= todayUtc()) fail("LOAN_STARTED");
-}
-
 // ---- mutations ------------------------------------------------------------
 
 export const request = memberMutation({
   args: { toolId: v.id("tools"), startDate: v.string(), endDate: v.string() },
   handler: async (ctx, args): Promise<Id<"loans">> => {
+    // The borrower funds the escrow from this wallet when the lender approves.
+    if (!ctx.viewer.walletPubkey) fail("WALLET_REQUIRED");
     const tool = await ctx.db.get(args.toolId);
     if (!tool || tool.status === "removed") fail("NOT_FOUND");
     if (tool.ownerId === ctx.viewer._id) fail("OWN_TOOL");
@@ -97,7 +95,13 @@ export const approve = memberMutation({
     if (holding.some((o) => o._id !== loan._id && rangesOverlap(o, loan))) {
       fail("TOOL_UNAVAILABLE");
     }
-    await ctx.db.patch(loanId, { status, decidedAt: Date.now() });
+    // Both wallets go into the escrow: the borrower funds it, the lender releases or claims.
+    const [tool, borrower] = await Promise.all([ctx.db.get(loan.toolId), ctx.db.get(loan.borrowerId)]);
+    if (!tool || !borrower) fail("NOT_FOUND");
+    if (!ctx.viewer.walletPubkey || !borrower.walletPubkey) fail("WALLET_REQUIRED");
+    // The deposit and times are fixed now, so the borrower funds exactly what was approved.
+    const terms = termsFor(loanId, loan.endDate, depositOf(tool));
+    await ctx.db.patch(loanId, { status, decidedAt: Date.now(), ...terms });
     await enqueueLoanEvent(ctx, loanId, "request_approved");
   },
 });
@@ -116,9 +120,9 @@ export const cancel = memberMutation({
   args: { loanId: v.id("loans") },
   handler: async (ctx, { loanId }) => {
     const loan = await loadLoan(ctx, loanId);
+    // Pending or waiting for the deposit. A funded loan can't be cancelled: its
+    // deposit would be stranded, so the lender releases it instead.
     const status = nextStatus(loan.status, "cancel", actorFor(ctx.viewer, loan));
-    // An approved loan can be called off only before pickup day.
-    if (loan.status === "approved") assertNotStarted(loan);
     await ctx.db.patch(loanId, { status, decidedAt: Date.now() });
     await enqueueLoanEvent(ctx, loanId, "request_cancelled");
   },
@@ -128,20 +132,10 @@ export const withdrawApproval = memberMutation({
   args: { loanId: v.id("loans") },
   handler: async (ctx, { loanId }) => {
     const loan = await loadLoan(ctx, loanId);
+    // Only before the deposit is in escrow (awaiting_deposit).
     const status = nextStatus(loan.status, "withdraw", actorFor(ctx.viewer, loan));
-    assertNotStarted(loan);
     await ctx.db.patch(loanId, { status, decidedAt: Date.now() });
     await enqueueLoanEvent(ctx, loanId, "approval_withdrawn");
-  },
-});
-
-export const markReturned = memberMutation({
-  args: { loanId: v.id("loans") },
-  handler: async (ctx, { loanId }) => {
-    const loan = await loadLoan(ctx, loanId);
-    const status = nextStatus(loan.status, "return", actorFor(ctx.viewer, loan));
-    await ctx.db.patch(loanId, { status, returnedAt: Date.now() });
-    await enqueueLoanEvent(ctx, loanId, "loan_returned");
   },
 });
 
@@ -152,14 +146,23 @@ export const EXPIRE_BATCH = 100;
  * Ruling R34-2: a pending request whose end date has passed can never be approved
  * (REQUEST_EXPIRED), so the nightly cron closes it as `expired`. No email, no
  * outbox row: nobody needs telling that a question went unanswered.
+ *
+ * An approval whose deposit was not funded by its start date expires the same
+ * way, which frees its dates. Nothing is in escrow, so nothing is stranded.
  */
 export const expireStale = internalMutation({
   args: {},
   handler: async (ctx): Promise<{ expired: number }> => {
-    const stale = await ctx.db
+    const today = todayUtc();
+    const stalePending = await ctx.db
       .query("loans")
-      .withIndex("by_status_end", (q) => q.eq("status", "pending").lt("endDate", todayUtc()))
+      .withIndex("by_status_end", (q) => q.eq("status", "pending").lt("endDate", today))
       .take(EXPIRE_BATCH);
+    const staleUnfunded = await ctx.db
+      .query("loans")
+      .withIndex("by_status_start", (q) => q.eq("status", "awaiting_deposit").lt("startDate", today))
+      .take(EXPIRE_BATCH - stalePending.length);
+    const stale = [...stalePending, ...staleUnfunded];
     const decidedAt = Date.now();
     for (const loan of stale) await ctx.db.patch(loan._id, { status: "expired", decidedAt });
     if (stale.length === EXPIRE_BATCH) await ctx.scheduler.runAfter(0, internal.loans.expireStale, {});
@@ -209,5 +212,32 @@ export const incoming = memberQuery({
         return { ...view, clash };
       }),
     );
+  },
+});
+
+export type LoanDetail = LoanView & {
+  viewerRole: LoanActor;
+  lender: { firstName: string; wallet: string | null };
+  borrower: { firstName: string; wallet: string | null };
+};
+
+/** One loan for its page: the lender, the borrower or an admin. */
+export const detail = memberQuery({
+  args: { loanId: v.id("loans") },
+  handler: async (ctx, { loanId }): Promise<LoanDetail | null> => {
+    const loan = await ctx.db.get(loanId);
+    if (!loan) return null;
+    const viewerRole = actorFor(ctx.viewer, loan);
+    const [view, lender, borrower] = await Promise.all([
+      buildLoanView(ctx, loan, viewerRole === "lender" ? "lender" : "borrower"),
+      ctx.db.get(loan.lenderId),
+      ctx.db.get(loan.borrowerId),
+    ]);
+    return {
+      ...view,
+      viewerRole,
+      lender: { firstName: firstName(lender?.name), wallet: lender?.walletPubkey ?? null },
+      borrower: { firstName: firstName(borrower?.name), wallet: borrower?.walletPubkey ?? null },
+    };
   },
 });

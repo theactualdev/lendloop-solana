@@ -18,6 +18,13 @@ const EXPECTED = {
   REQUEST_EXPIRED: "These dates have already passed.",
   LOAN_STARTED: "This loan has already started. The lender marks it returned.",
   RATE_LIMITED: "You're doing that a lot. Try again in a little while.",
+  WALLET_REQUIRED: "Link a Solana wallet first, under Wallet in the menu.",
+  WALLET_LINK_EXPIRED: "That signing request timed out. Start the wallet link again.",
+  WALLET_SIGNATURE_INVALID: "That signature didn't match the wallet. Try linking again.",
+  WALLET_TAKEN: "That wallet is already linked to another LendLoop account.",
+  WALLET_LOCKED: "You can't change wallets while a loan is waiting for or holding a deposit.",
+  ESCROW_UNVERIFIED: "The escrow on Solana doesn't show that yet. Wait a few seconds and check again.",
+  RPC_UNAVAILABLE: "Couldn't reach Solana devnet. Try again in a moment.",
 } satisfies Record<ErrorCode, string>;
 
 const CODES = Object.keys(EXPECTED) as ErrorCode[];

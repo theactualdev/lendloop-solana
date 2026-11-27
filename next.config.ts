@@ -15,6 +15,7 @@ const nextConfig: NextConfig = {
         headers: securityHeaders({
           production: process.env.NODE_ENV === "production",
           convexUrl: process.env.NEXT_PUBLIC_CONVEX_URL,
+          solanaRpcUrl: process.env.NEXT_PUBLIC_SOLANA_RPC_URL,
           clerkPublishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
           clerkExtraHosts: process.env.CSP_EXTRA_CLERK_HOSTS,
         }),

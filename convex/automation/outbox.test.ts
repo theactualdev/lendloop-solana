@@ -135,7 +135,19 @@ describe("outbox", () => {
       lender,
     );
     await step("approve", () => alice.mutation(api.loans.approve, { loanId }), "request_approved", borrower);
-    await step("markReturned", () => alice.mutation(api.loans.markReturned, { loanId }), "loan_returned", borrower);
+    // Funding and the release are on-chain; the escrow verification records them.
+    await t.mutation(internal.escrowRecords.applyChainState, { loanId, state: "funded", loanPda: "11111111111111111111111111111111" });
+    await step(
+      "release (verified)",
+      () =>
+        t.mutation(internal.escrowRecords.applyChainState, {
+          loanId,
+          state: "released",
+          loanPda: "11111111111111111111111111111111",
+        }),
+      "loan_returned",
+      borrower,
+    );
 
     let l2!: Id<"loans">;
     await step(

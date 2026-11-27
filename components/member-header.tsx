@@ -25,6 +25,7 @@ const NAV = [
   { href: "/listings", label: "My listings" },
   { href: "/requests", label: "My requests" },
   { href: "/incoming", label: "Incoming" },
+  { href: "/wallet", label: "Wallet" },
 ] as const;
 
 const ADMIN = { href: "/admin", label: "Admin" } as const;

@@ -6,6 +6,8 @@ const isProtectedRoute = createRouteMatcher([
   "/requests(.*)",
   "/incoming(.*)",
   "/admin(.*)",
+  "/loans(.*)",
+  "/wallet(.*)",
 ]);
 
 export default clerkMiddleware(async (auth, req) => {
@@ -24,7 +26,7 @@ export default clerkMiddleware(async (auth, req) => {
 export const config = {
   matcher: [
     // The member routes, which isProtectedRoute guards.
-    "/(board|listings|requests|incoming|admin)(.*)",
+    "/(board|listings|requests|incoming|admin|loans|wallet)(.*)",
     // Always run for API routes
     "/(api|trpc)(.*)",
   ],

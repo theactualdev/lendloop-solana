@@ -2,22 +2,45 @@ import { describe, expect, test } from "vitest";
 import { ConvexError } from "convex/values";
 import { nextStatus, rangesOverlap, validateRange } from "./loanRules";
 
-type Status = "pending" | "approved" | "declined" | "cancelled" | "returned" | "expired";
-type Action = "approve" | "decline" | "cancel" | "withdraw" | "return";
+type Status =
+  | "pending"
+  | "awaiting_deposit"
+  | "approved"
+  | "declined"
+  | "cancelled"
+  | "returned"
+  | "expired"
+  | "defaulted"
+  | "reclaimed";
+type Action = "approve" | "decline" | "cancel" | "withdraw" | "fund" | "return" | "claim" | "reclaim";
 type Actor = "lender" | "borrower" | "admin";
 
-const STATUSES: Status[] = ["pending", "approved", "declined", "cancelled", "returned", "expired"];
-const ACTIONS: Action[] = ["approve", "decline", "cancel", "withdraw", "return"];
+const STATUSES: Status[] = [
+  "pending",
+  "awaiting_deposit",
+  "approved",
+  "declined",
+  "cancelled",
+  "returned",
+  "expired",
+  "defaulted",
+  "reclaimed",
+];
+const ACTIONS: Action[] = ["approve", "decline", "cancel", "withdraw", "fund", "return", "claim", "reclaim"];
 const ACTORS: Actor[] = ["lender", "borrower", "admin"];
 
-// (status:action) -> allowed actors and result
+// (status:action) -> allowed actors and result. A funded (approved) loan can't be
+// cancelled or withdrawn: the deposit would be stranded, so only the escrow moves apply.
 const LEGAL: Record<string, { actors: Actor[]; to: Status }> = {
-  "pending:approve": { actors: ["lender"], to: "approved" },
+  "pending:approve": { actors: ["lender"], to: "awaiting_deposit" },
   "pending:decline": { actors: ["lender"], to: "declined" },
   "pending:cancel": { actors: ["borrower"], to: "cancelled" },
-  "approved:cancel": { actors: ["borrower"], to: "cancelled" },
-  "approved:withdraw": { actors: ["lender", "admin"], to: "cancelled" },
-  "approved:return": { actors: ["lender", "admin"], to: "returned" },
+  "awaiting_deposit:fund": { actors: ["borrower"], to: "approved" },
+  "awaiting_deposit:cancel": { actors: ["borrower"], to: "cancelled" },
+  "awaiting_deposit:withdraw": { actors: ["lender", "admin"], to: "cancelled" },
+  "approved:return": { actors: ["lender"], to: "returned" },
+  "approved:claim": { actors: ["lender"], to: "defaulted" },
+  "approved:reclaim": { actors: ["borrower"], to: "reclaimed" },
 };
 
 function codeOf(fn: () => unknown): string | null {
@@ -34,10 +57,10 @@ describe("nextStatus", () => {
   const cases = STATUSES.flatMap((s) =>
     ACTIONS.flatMap((a) => ACTORS.map((who) => [s, a, who] as const)),
   );
-  test("covers 90 triples", () => expect(cases).toHaveLength(90));
+  test("covers 216 triples", () => expect(cases).toHaveLength(216));
 
   test.each(cases)(
-    "only the six legal moves succeed; wrong actor is FORBIDDEN; rest is INVALID_TRANSITION: %s + %s by %s",
+    "only the nine legal moves succeed; wrong actor is FORBIDDEN; rest is INVALID_TRANSITION: %s + %s by %s",
     (status, action, actor) => {
       const legal = LEGAL[`${status}:${action}`];
       if (legal && legal.actors.includes(actor)) {

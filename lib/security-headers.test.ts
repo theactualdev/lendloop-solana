@@ -40,6 +40,24 @@ describe("buildCsp", () => {
     expect(directive(csp, "img-src")).toEqual(["'self'", "https://img.clerk.com", "data:"]);
     expect(directive(csp, "worker-src")).toEqual(["'self'", "blob:"]);
   });
+  it("allows the Solana devnet RPC over https and wss, and nothing else from Solana by default", () => {
+    for (const env of [prod, dev]) {
+      const connect = directive(buildCsp(env), "connect-src");
+      expect(connect).toContain("https://api.devnet.solana.com");
+      expect(connect).toContain("wss://api.devnet.solana.com");
+      expect(connect.filter((s) => s.includes("solana"))).toHaveLength(2);
+      expect(directive(buildCsp(env), "script-src").some((s) => s.includes("solana"))).toBe(false);
+    }
+  });
+  it("allows a custom Solana RPC (https and its websocket) when one is set", () => {
+    const connect = directive(buildCsp({ ...prod, solanaRpcUrl: "https://devnet.helius-rpc.com/?api-key=x" }), "connect-src");
+    expect(connect).toContain("https://devnet.helius-rpc.com");
+    expect(connect).toContain("wss://devnet.helius-rpc.com");
+    expect(connect.join(" ")).not.toContain("api-key");
+    // A junk value adds nothing.
+    const junk = directive(buildCsp({ ...prod, solanaRpcUrl: "not a url" }), "connect-src");
+    expect(junk.filter((s) => s.includes("solana"))).toHaveLength(2);
+  });
   it("allows Clerk's abuse and fraud protection, on any port for requests", () => {
     for (const env of [prod, dev]) {
       const csp = buildCsp(env);

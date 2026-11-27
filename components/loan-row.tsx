@@ -11,8 +11,9 @@ import { ActivityLine } from "@/components/activity-line";
 import { AvailabilityStrip, StripScale } from "@/components/availability-strip";
 import { IndexCard, IndexCardHeader, IndexCardTitle } from "@/components/index-card";
 import { Stamp } from "@/components/stamp";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { CATEGORY_LABELS } from "@/convex/lib/constants";
+import { formatSol } from "@/convex/lib/escrow";
 import { activityText, formatActivityTime } from "@/lib/activity";
 import { daysInclusive, formatRange, shortDay } from "@/lib/dates";
 import { daysLate, requestStep } from "@/lib/loan-step";
@@ -42,7 +43,18 @@ const PLAIN_STATUS: Partial<Record<LoanView["status"], string>> = {
   cancelled: "Cancelled",
   returned: "Returned",
   expired: "Expired",
+  reclaimed: "Reclaimed",
 };
+
+/** A link to the loan's own page, where its escrow lives. */
+function LoanLink({ loan, primary, children }: { loan: LoanView; primary?: boolean; children: React.ReactNode }) {
+  return (
+    <Link href={`/loans/${loan._id}`} className={buttonVariants({ variant: primary ? "default" : "outline" })}>
+      {children}
+      <span className="sr-only"> for {loan.tool.name}</span>
+    </Link>
+  );
+}
 
 /**
  * A button that asks first. Clicking it swaps in the question with a confirm and a
@@ -95,10 +107,11 @@ function ConfirmButton({
 function RequestMark({ loan, today }: { loan: LoanView; today: string }) {
   if (loan.overdue) return <Stamp tone="alert" size="lg">Overdue</Stamp>;
   if (loan.status === "declined") return <Stamp tone="alert" size="lg">Declined</Stamp>;
+  if (loan.status === "defaulted") return <Stamp tone="alert" size="lg">Defaulted</Stamp>;
   if (loan.status === "approved" && loan.startDate <= today) {
     return <Stamp size="lg">Due {shortDay(loan.endDate)}</Stamp>;
   }
-  if (loan.status === "pending" || loan.status === "approved") {
+  if (loan.status === "pending" || loan.status === "awaiting_deposit" || loan.status === "approved") {
     return <Stamp size="lg">{formatRange(loan.startDate, loan.endDate)}</Stamp>;
   }
   return (
@@ -112,7 +125,6 @@ export function MyRequestCard({ loan, today }: { loan: LoanView; today: string }
   const cancel = useMutation(api.loans.cancel);
   const { busy, run } = useCardAction();
   const titleId = `request-${loan._id}`;
-  const canCancelApproved = loan.status === "approved" && loan.startDate > today;
   const lender = neighborName(loan.counterpartFirstName, { article: "a" });
   const days = daysInclusive(loan.startDate, loan.endDate);
   const late = loan.overdue ? daysLate(loan.endDate, today) : 0;
@@ -169,26 +181,33 @@ export function MyRequestCard({ loan, today }: { loan: LoanView; today: string }
             </Button>
           </div>
         ) : null}
-        {canCancelApproved ? (
-          <div className="px-4 pt-2 pb-5 sm:px-[22px]">
+        {loan.status === "awaiting_deposit" ? (
+          <div className="flex flex-wrap gap-2 px-4 pt-2 pb-5 sm:px-[22px]">
+            <LoanLink loan={loan} primary>
+              Deposit {loan.escrow.depositLamports !== null ? formatSol(loan.escrow.depositLamports) : ""} to activate
+            </LoanLink>
             <ConfirmButton
               variant="outline"
               label="Cancel"
-              srOnly={`${loan.tool.name} loan`}
-              question={`Cancel this loan? ${neighborName(loan.counterpartFirstName, { article: "a", capitalize: true })} will be emailed.`}
-              confirmLabel="Yes, cancel loan"
+              srOnly={`${loan.tool.name} request`}
+              question={`Cancel this request? ${neighborName(loan.counterpartFirstName, { article: "a", capitalize: true })} will be emailed.`}
+              confirmLabel="Yes, cancel"
               keepLabel="Keep it"
               busy={busy}
               onConfirm={() =>
                 run(
                   () => cancel({ loanId: loan._id }),
                   () =>
-                    toast.success("Loan cancelled", {
+                    toast.success("Request cancelled", {
                       description: `${neighborName(loan.counterpartFirstName, { article: "a", capitalize: true })} was emailed.`,
                     }),
                 )
               }
             />
+          </div>
+        ) : loan.escrow.loanSeed !== null ? (
+          <div className="px-4 pt-2 pb-5 sm:px-[22px]">
+            <LoanLink loan={loan}>View loan and escrow</LoanLink>
           </div>
         ) : null}
       </div>
@@ -377,24 +396,29 @@ export function OutOnLoanCard({
   today: string;
   bookings: readonly StripBooking[];
 }) {
-  const markReturned = useMutation(api.loans.markReturned);
   const withdraw = useMutation(api.loans.withdrawApproval);
   const { busy, run } = useCardAction();
   const titleId = `out-${loan._id}`;
   const borrower = neighborName(loan.counterpartFirstName, { article: "a" });
   const started = loan.startDate <= today;
   const borrowerCap = neighborName(loan.counterpartFirstName, { article: "a", capitalize: true });
+  const awaiting = loan.status === "awaiting_deposit";
+  const deposit = loan.escrow.depositLamports !== null ? formatSol(loan.escrow.depositLamports) : "the deposit";
 
   return (
     <IndexCard aria-labelledby={titleId} className={CARD}>
       <RequestHead loan={loan} id={titleId}>
         <p className="mt-2 text-[15px] leading-[1.45]">
-          {started ? "With" : "Going to"} <strong className="font-bold">{borrower}</strong> ·{" "}
+          {started && !awaiting ? "With" : "Going to"} <strong className="font-bold">{borrower}</strong> ·{" "}
           {formatRange(loan.startDate, loan.endDate)}
         </p>
         <div className="mt-2.5">
           {loan.overdue ? (
             <Stamp tone="alert">Overdue</Stamp>
+          ) : awaiting ? (
+            <span className="font-mono text-[11px] font-semibold tracking-[0.1em] text-violet uppercase">
+              Waiting for deposit
+            </span>
           ) : started ? (
             <Stamp>Due {shortDay(loan.endDate)}</Stamp>
           ) : (
@@ -412,31 +436,20 @@ export function OutOnLoanCard({
           label={`${loan.tool.name}, next three weeks`}
         />
         <p className="mt-2.5 text-sm leading-normal text-ink-soft">
-          {loan.overdue
-            ? `This was due back ${shortDay(loan.endDate)}. Mark it returned once it's back with you.`
-            : `Mark it returned once it's back with you. ${borrowerCap} gets an email to confirm.${started ? "" : " You can withdraw approval until pickup."}`}
+          {awaiting
+            ? `Approved. ${borrowerCap} locks ${deposit} in escrow to activate the loan. You can withdraw approval until then.`
+            : loan.overdue
+              ? `This was due back ${shortDay(loan.endDate)}. Confirm the return once it's back; after the grace period you can claim ${deposit}.`
+              : `${deposit} is in escrow. Confirm the return on the loan page once it's back with you: the deposit goes back to ${borrower}.`}
         </p>
         {loan.deliveryFailed ? <DeliveryFailed className="mt-2" /> : null}
       </div>
 
       <div className="flex min-w-[150px] flex-col gap-2">
-        <Button
-          variant="outline-primary"
-          disabled={busy}
-          onClick={() =>
-            run(
-              () => markReturned({ loanId: loan._id }),
-              () =>
-                toast.success("Marked returned", {
-                  description: `${neighborName(loan.counterpartFirstName, { article: "a", capitalize: true })} was emailed.`,
-                }),
-            )
-          }
-        >
-          {busy ? "Working…" : "Mark returned"}
-          <span className="sr-only"> for {loan.tool.name}</span>
-        </Button>
-        {!started ? (
+        <LoanLink loan={loan} primary={!awaiting}>
+          {awaiting ? "View loan" : loan.overdue ? "Confirm or claim" : "Confirm returned"}
+        </LoanLink>
+        {awaiting ? (
           <ConfirmButton
             variant="outline"
             label="Withdraw approval"
@@ -470,8 +483,8 @@ export function RecentRow({ loan }: { loan: IncomingLoan }) {
         </span>
       </span>
       <span className="flex-[0_0_96px]">
-        {loan.status === "declined" ? (
-          <Stamp tone="alert">Declined</Stamp>
+        {loan.status === "declined" || loan.status === "defaulted" ? (
+          <Stamp tone="alert">{loan.status === "declined" ? "Declined" : "Defaulted"}</Stamp>
         ) : (
           <span className="font-mono text-[11px] font-semibold tracking-[0.1em] text-ink-muted uppercase">
             {PLAIN_STATUS[loan.status] ?? loan.status}

@@ -8,8 +8,10 @@ const step = (o: Partial<typeof base> & { status: string }, first = "Priya") =>
 
 describe("requestStep (borrower's next step)", () => {
   it("pending waits for the lender", () => expect(step({ status: "pending" })).toBe("Waiting for Priya to answer"));
-  it("approved before the start: pick up", () =>
-    expect(step({ status: "approved" })).toBe("Pick it up from Priya on Thursday, Nov 12. You can cancel until then."));
+  it("approved (funded) before the start: pick up; no more cancelling", () =>
+    expect(step({ status: "approved" })).toBe("Deposit locked. Pick it up from Priya on Thursday, Nov 12."));
+  it("approved and waiting for the deposit", () =>
+    expect(step({ status: "awaiting_deposit" })).toBe("Priya approved. Deposit to activate the loan."));
   it("approved and held: return it", () =>
     expect(step({ status: "approved", startDate: "2026-11-10" })).toBe("You have it until Nov 13. Return it to Priya."));
   it("overdue", () =>
@@ -19,8 +21,10 @@ describe("requestStep (borrower's next step)", () => {
   it("closed states", () => {
     expect(step({ status: "declined" })).toBe("Priya declined this request.");
     expect(step({ status: "cancelled" })).toBe("Cancelled. The activity below shows who.");
-    expect(step({ status: "expired" })).toBe("The dates passed before it was answered.");
-    expect(step({ status: "returned" })).toBe("Returned to Priya.");
+    expect(step({ status: "expired" })).toBe("The dates passed before it was answered or funded.");
+    expect(step({ status: "returned" })).toBe("Returned to Priya. Deposit released.");
+    expect(step({ status: "defaulted" })).toBe("Not returned in time: Priya claimed the deposit.");
+    expect(step({ status: "reclaimed" })).toBe("You reclaimed your deposit after the lender's claim window.");
   });
   it("cancelled says who when the activity does", () => {
     const ev = (detail: string, at = 1) => ({ kind: "notification_sent", at, detail });

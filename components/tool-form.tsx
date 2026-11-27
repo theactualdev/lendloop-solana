@@ -14,6 +14,8 @@ import {
   NAME_MAX,
   NAME_MIN,
   hasErrors,
+  lamportsToSolText,
+  solToLamports,
   validateTool,
   type ToolErrors,
   type ToolInput,
@@ -27,7 +29,7 @@ import { cn } from "@/lib/utils";
  * checks everything and its errors surface as toasts.
  */
 
-const EMPTY: ToolInput = { name: "", category: "", condition: "", description: "" };
+const EMPTY: ToolInput = { name: "", category: "", condition: "", description: "", deposit: "0.05" };
 
 const FIELD_LABEL = "text-sm font-semibold";
 const CONTROL =
@@ -36,7 +38,13 @@ const ERROR = "text-[13px] font-semibold text-alert-ink";
 
 function initial(tool?: ToolCard): ToolInput {
   return tool
-    ? { name: tool.name, category: tool.category, condition: tool.condition, description: tool.description }
+    ? {
+        name: tool.name,
+        category: tool.category,
+        condition: tool.condition,
+        description: tool.description,
+        deposit: lamportsToSolText(tool.depositLamports),
+      }
     : EMPTY;
 }
 
@@ -76,14 +84,20 @@ export function ToolForm({
     event.preventDefault();
     if (submitting.current) return;
     if (hasErrors(errors)) {
-      setTouched({ name: true, category: true, condition: true, description: true });
-      const first = (["name", "category", "condition", "description"] as const).find((f) => errors[f]);
+      setTouched({ name: true, category: true, condition: true, description: true, deposit: true });
+      const first = (["name", "category", "condition", "description", "deposit"] as const).find((f) => errors[f]);
       formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
       return;
     }
     submitting.current = true;
     setBusy(true);
-    const clean = { ...values, name: values.name.trim(), description: values.description.trim() };
+    const { deposit, ...rest } = values;
+    const clean = {
+      ...rest,
+      name: values.name.trim(),
+      description: values.description.trim(),
+      depositLamports: solToLamports(deposit) ?? undefined,
+    };
     try {
       if (tool) {
         await update({ toolId: tool._id, ...clean });
@@ -113,6 +127,7 @@ export function ToolForm({
   const categoryError = shown("category");
   const conditionError = shown("condition");
   const descriptionError = shown("description");
+  const depositError = shown("deposit");
 
   return (
     <IndexCard elevation="raised" aria-labelledby={id("title")} className="overflow-hidden">
@@ -250,6 +265,33 @@ export function ToolForm({
                 {count} / {DESCRIPTION_MAX}
               </span>
             </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={id("deposit")} className={FIELD_LABEL}>
+              Deposit (SOL, devnet)
+            </label>
+            <input
+              id={id("deposit")}
+              name="deposit"
+              inputMode="decimal"
+              autoComplete="off"
+              value={values.deposit}
+              onChange={(e) => set("deposit")(e.target.value)}
+              onBlur={() => touch("deposit")}
+              aria-invalid={depositError ? true : undefined}
+              aria-describedby={`${id("deposit-help")}${depositError ? ` ${id("deposit-error")}` : ""}`}
+              className={cn(CONTROL, "max-w-[12rem] font-mono")}
+            />
+            <span id={id("deposit-help")} className="text-[13px] leading-normal text-ink-muted">
+              The borrower locks this in an on-chain escrow when you approve. It goes back to them when you confirm
+              the return, or to you if it&apos;s overdue past a 3-day grace period.
+            </span>
+            {depositError ? (
+              <span id={id("deposit-error")} aria-live="polite" className={ERROR}>
+                {depositError}
+              </span>
+            ) : null}
           </div>
 
           <p className="m-0 rounded-md bg-paper-muted px-3.5 py-3 text-[13px] leading-normal text-ink-soft">

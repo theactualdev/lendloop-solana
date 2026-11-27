@@ -154,19 +154,23 @@ function LoanTableRow({ loan }: { loan: AdminLoan }) {
 
 const STATUS_WORD: Record<AdminLoan["status"], string> = {
   pending: "Pending",
+  awaiting_deposit: "Awaiting deposit",
   approved: "Approved",
   declined: "Declined",
   cancelled: "Cancelled",
   returned: "Returned",
   expired: "Expired",
+  defaulted: "Defaulted",
+  reclaimed: "Reclaimed",
 };
 
 /** Alerts get a stamp (plan rule); everything else is a dot and a plain word. */
 function StatusMark({ loan }: { loan: AdminLoan }) {
   if (loan.overdue) return <Stamp tone="alert">Overdue</Stamp>;
   if (loan.status === "declined") return <Stamp tone="alert">Declined</Stamp>;
+  if (loan.status === "defaulted") return <Stamp tone="alert">Defaulted</Stamp>;
   const dot =
-    loan.status === "pending"
+    loan.status === "pending" || loan.status === "awaiting_deposit"
       ? "border-violet bg-paper"
       : loan.status === "approved"
         ? "border-violet bg-violet"

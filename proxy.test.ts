@@ -6,7 +6,16 @@ const matchers = config.matcher.map((pattern) => new RegExp("^" + pattern + "$")
 const runs = (path: string) => matchers.some((matcher) => matcher.test(path));
 
 describe("proxy matcher", () => {
-  it.each(["/listings/abcjsxyz", "/admin/zip", "/board", "/requests/k17pngx", "/incoming", "/api/x"])(
+  it.each([
+    "/listings/abcjsxyz",
+    "/admin/zip",
+    "/board",
+    "/requests/k17pngx",
+    "/incoming",
+    "/loans/k17abc123",
+    "/wallet",
+    "/api/x",
+  ])(
     "runs the middleware for %s",
     (path) => {
       expect(runs(path)).toBe(true);

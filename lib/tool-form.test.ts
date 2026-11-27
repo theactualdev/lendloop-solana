@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { DESCRIPTION_MAX, NAME_MAX, NAME_MIN, hasErrors, validateTool } from "./tool-form";
+import { DESCRIPTION_MAX, NAME_MAX, NAME_MIN, hasErrors, lamportsToSolText, solToLamports, validateTool } from "./tool-form";
 
-const ok = { name: "Pole saw", category: "garden", condition: "good", description: "Reaches 4 m." };
+const ok = { name: "Pole saw", category: "garden", condition: "good", description: "Reaches 4 m.", deposit: "0.05" };
 
 describe("validateTool", () => {
   it("mirrors the Convex limits", () => {
@@ -39,8 +39,31 @@ describe("validateTool", () => {
     expect(validateTool({ ...ok, category: "power_tools", condition: "worn" })).toEqual({});
   });
   it("reports every bad field at once", () => {
-    const errors = validateTool({ name: "", category: "x", condition: "y", description: "z".repeat(300) });
-    expect(Object.keys(errors).sort()).toEqual(["category", "condition", "description", "name"]);
+    const errors = validateTool({ name: "", category: "x", condition: "y", description: "z".repeat(300), deposit: "0" });
+    expect(Object.keys(errors).sort()).toEqual(["category", "condition", "deposit", "description", "name"]);
     expect(hasErrors(errors)).toBe(true);
+  });
+});
+
+describe("deposit", () => {
+  const base = { name: "Drill", category: "power_tools", condition: "good", description: "" };
+  it("0.001 to 2 SOL is fine; outside, empty or not a number is an error", () => {
+    for (const deposit of ["0.05", "0.001", "2", " 1.5 "]) expect(validateTool({ ...base, deposit }).deposit, deposit).toBeUndefined();
+    for (const deposit of ["0", "0.0009", "2.5", "", "abc", "-1", "1e3", "0.1234567891"]) {
+      expect(validateTool({ ...base, deposit }).deposit, deposit).toBe("Use 0.001 to 2 SOL.");
+    }
+  });
+  it("SOL text to lamports, exactly, up to 9 decimals", () => {
+    expect(solToLamports("0.05")).toBe(50_000_000);
+    expect(solToLamports("1")).toBe(1_000_000_000);
+    expect(solToLamports(".5")).toBe(500_000_000);
+    expect(solToLamports("0.123456789")).toBe(123_456_789);
+    expect(solToLamports("0.1234567891")).toBeNull();
+    expect(solToLamports("1,5")).toBeNull();
+  });
+  it("lamports back to SOL text for the edit form", () => {
+    expect(lamportsToSolText(50_000_000)).toBe("0.05");
+    expect(lamportsToSolText(1_000_000_000)).toBe("1");
+    expect(lamportsToSolText(123_456_789)).toBe("0.123456789");
   });
 });

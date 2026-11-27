@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query } from "./_generated/server";
-import { memberMutation } from "./lib/auth";
+import { memberMutation, memberQuery } from "./lib/auth";
 import { NO_EMAIL_CLAIM, fail } from "./lib/errors";
 import { enforceRateLimit } from "./lib/rateLimits";
 import { cleanDisplayName } from "./lib/text";
@@ -52,7 +52,40 @@ export const viewer = query({
       name: user.name,
       role: user.role,
       trustedLender: user.trustedLender,
+      walletPubkey: user.walletPubkey ?? null,
     };
+  },
+});
+
+type Tally = { returned: number; defaulted: number; reclaimed: number; active: number };
+
+function tally(loans: { status: string }[]): Tally {
+  return {
+    returned: loans.filter((l) => l.status === "returned").length,
+    defaulted: loans.filter((l) => l.status === "defaulted").length,
+    reclaimed: loans.filter((l) => l.status === "reclaimed").length,
+    active: loans.filter((l) => l.status === "approved").length,
+  };
+}
+
+/**
+ * The fallback for on-chain reputation: the same counts from LendLoop's own
+ * records of verified escrow outcomes, for the member who linked `wallet`.
+ * Null when no member has linked it. A wallet is public on-chain, and so is this.
+ */
+export const reputation = memberQuery({
+  args: { wallet: v.string() },
+  handler: async (ctx, { wallet }): Promise<{ asBorrower: Tally; asLender: Tally } | null> => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_wallet", (q) => q.eq("walletPubkey", wallet))
+      .first();
+    if (!user) return null;
+    const [borrowed, lent] = await Promise.all([
+      ctx.db.query("loans").withIndex("by_borrower", (q) => q.eq("borrowerId", user._id)).collect(),
+      ctx.db.query("loans").withIndex("by_lender", (q) => q.eq("lenderId", user._id)).collect(),
+    ]);
+    return { asBorrower: tally(borrowed), asLender: tally(lent) };
   },
 });
 

@@ -6,18 +6,41 @@ import schema from "./schema";
 import { asUser, modules, newTest } from "./test.setup";
 import { todayUtc } from "./lib/availability";
 import { EXPIRE_BATCH } from "./loans";
+import {
+  DEFAULT_DEPOSIT_LAMPORTS,
+  GRACE_SECS,
+  RECLAIM_SECS,
+  dueTsFor,
+  loanSeedHex,
+} from "./lib/escrow";
 
 const DAY = 86_400_000;
 const d = (n: number) => todayUtc(Date.now() + n * DAY);
 
 type T = TestConvex<typeof schema>;
-type Status = "pending" | "approved" | "declined" | "cancelled" | "returned" | "expired";
+type Status =
+  | "pending"
+  | "awaiting_deposit"
+  | "approved"
+  | "declined"
+  | "cancelled"
+  | "returned"
+  | "expired"
+  | "defaulted"
+  | "reclaimed";
+
+// Any 32-byte base58 strings do: only the escrow verification reads them as keys.
+const WALLET = {
+  alice: "DWVtMjH6xSF735reFgxAoLFrG5mzaZiJqPzXVBW3v9Nw",
+  bob: "GYq3k646oa2rDHHiC6oAZvbcX5S8JwMoG2R1PS8C9q3G",
+  cara: "Ch4FLLWekNkcD8KzTpv4uTaefwLzwFKeMhmgvTHUYSgp",
+};
 
 async function setup() {
   const t = newTest(modules);
-  const alice = await asUser(t, { name: "Alice Anders", email: "alice@example.com" });
-  const bob = await asUser(t, { name: "Bob Brown", email: "bob@example.com" });
-  const cara = await asUser(t, { name: "Cara Cole", email: "cara@example.com" });
+  const alice = await asUser(t, { name: "Alice Anders", email: "alice@example.com", wallet: WALLET.alice });
+  const bob = await asUser(t, { name: "Bob Brown", email: "bob@example.com", wallet: WALLET.bob });
+  const cara = await asUser(t, { name: "Cara Cole", email: "cara@example.com", wallet: WALLET.cara });
   const toolId = await t.run((ctx) =>
     ctx.db.insert("tools", {
       ownerId: alice.userId,
@@ -196,16 +219,58 @@ describe("decisions", () => {
     const [la, lb, lc] = await t.run((ctx) =>
       Promise.all([ctx.db.get(a), ctx.db.get(b), ctx.db.get(c)]),
     );
-    expect(la?.status).toBe("approved");
+    expect(la?.status).toBe("awaiting_deposit");
     expect(lb?.status).toBe("declined");
     expect(lc?.status).toBe("cancelled");
     expect(la?.decidedAt).toBeTypeOf("number");
     expect(lb?.decidedAt).toBeTypeOf("number");
     expect(lc?.decidedAt).toBeTypeOf("number");
-    await alice.mutation(api.loans.markReturned, { loanId: a });
-    const ra = await t.run((ctx) => ctx.db.get(a));
-    expect(ra?.status).toBe("returned");
-    expect(ra?.returnedAt).toBeTypeOf("number");
+  });
+
+  test("approve fixes the escrow terms: the tool's deposit, due the day after the end date, the seed", async () => {
+    const { alice, bob, toolId, t } = await setup();
+    await t.run((ctx) => ctx.db.patch(toolId, { depositLamports: 70_000_000 }));
+    const a = await seedLoan(t, toolId, alice.userId, bob.userId, "pending", d(1), d(2));
+    await alice.mutation(api.loans.approve, { loanId: a });
+    const loan = await t.run((ctx) => ctx.db.get(a));
+    expect(loan).toMatchObject({
+      status: "awaiting_deposit",
+      depositLamports: 70_000_000,
+      dueTs: dueTsFor(d(2)),
+      graceSecs: GRACE_SECS,
+      reclaimSecs: RECLAIM_SECS,
+      loanSeed: loanSeedHex(a),
+    });
+    expect(loan?.dueTs).toBe(Date.parse(`${d(3)}T00:00:00Z`) / 1000);
+    // A later change to the listing doesn't touch an approved loan's terms.
+    await t.run((ctx) => ctx.db.patch(toolId, { depositLamports: 10_000_000 }));
+    expect((await t.run((ctx) => ctx.db.get(a)))?.depositLamports).toBe(70_000_000);
+  });
+
+  test("a tool without its own deposit asks for the default", async () => {
+    const { alice, bob, toolId, t } = await setup();
+    const a = await seedLoan(t, toolId, alice.userId, bob.userId, "pending", d(1), d(2));
+    await alice.mutation(api.loans.approve, { loanId: a });
+    expect((await t.run((ctx) => ctx.db.get(a)))?.depositLamports).toBe(DEFAULT_DEPOSIT_LAMPORTS);
+  });
+
+  test("approve needs both wallets → WALLET_REQUIRED", async () => {
+    const { alice, bob, toolId, t } = await setup();
+    const a = await seedLoan(t, toolId, alice.userId, bob.userId, "pending", d(1), d(2));
+    await t.run((ctx) => ctx.db.patch(bob.userId, { walletPubkey: undefined }));
+    expect(await code(alice.mutation(api.loans.approve, { loanId: a }))).toBe("WALLET_REQUIRED");
+    await t.run((ctx) => ctx.db.patch(bob.userId, { walletPubkey: WALLET.bob }));
+    await t.run((ctx) => ctx.db.patch(alice.userId, { walletPubkey: undefined }));
+    expect(await code(alice.mutation(api.loans.approve, { loanId: a }))).toBe("WALLET_REQUIRED");
+    expect((await t.run((ctx) => ctx.db.get(a)))?.status).toBe("pending");
+  });
+
+  test("an approval waiting for its deposit blocks its dates → TOOL_UNAVAILABLE", async () => {
+    const { alice, bob, cara, toolId, t } = await setup();
+    const first = await seedLoan(t, toolId, alice.userId, bob.userId, "pending", d(2), d(4));
+    const second = await seedLoan(t, toolId, alice.userId, cara.userId, "pending", d(4), d(6));
+    await alice.mutation(api.loans.approve, { loanId: first });
+    expect(await code(alice.mutation(api.loans.approve, { loanId: second }))).toBe("TOOL_UNAVAILABLE");
   });
 
   test("missing loan → NOT_FOUND", async () => {
@@ -249,7 +314,7 @@ describe("decisions", () => {
       Promise.all([ctx.db.get(expired), ctx.db.get(endsToday), ctx.db.query("outbox").collect()]),
     );
     expect(a?.status).toBe("declined");
-    expect(b?.status).toBe("approved");
+    expect(b?.status).toBe("awaiting_deposit");
     expect(outbox.map((r) => r.type)).toEqual(["request_declined", "request_approved"]);
   });
 
@@ -260,22 +325,12 @@ describe("decisions", () => {
     expect(await code(alice.mutation(api.loans.approve, { loanId }))).toBe("INVALID_TRANSITION");
   });
 
-  test("markReturned on pending → INVALID_TRANSITION", async () => {
-    const { alice, bob, toolId, t } = await setup();
-    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "pending", d(1), d(2));
-    expect(await code(alice.mutation(api.loans.markReturned, { loanId }))).toBe(
-      "INVALID_TRANSITION",
-    );
-  });
-
-  test("admin may mark returned", async () => {
-    const { alice, bob, toolId, t } = await setup();
-    const admin = await asUser(t, { name: "Ada Admin", email: "ada@example.com", role: "admin" });
-    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(-2), d(1));
-    await admin.mutation(api.loans.markReturned, { loanId });
-    const loan = await t.run((ctx) => ctx.db.get(loanId));
-    expect(loan?.status).toBe("returned");
-    expect(loan?.returnedAt).toBeTypeOf("number");
+  test("request needs a linked wallet → WALLET_REQUIRED", async () => {
+    const { t, bob, toolId } = await setup();
+    await t.run((ctx) => ctx.db.patch(bob.userId, { walletPubkey: undefined }));
+    expect(
+      await code(bob.mutation(api.loans.request, { toolId, startDate: d(1), endDate: d(2) })),
+    ).toBe("WALLET_REQUIRED");
   });
 });
 
@@ -349,13 +404,13 @@ describe("inboxes", () => {
   });
 });
 
-describe("calling off an approved loan before pickup (R34-1)", () => {
+describe("calling off an approval before it is funded", () => {
   const outboxOf = (t: T) => t.run((ctx) => ctx.db.query("outbox").collect());
   const statusOf = async (t: T, id: Id<"loans">) => (await t.run((ctx) => ctx.db.get(id)))?.status;
 
-  test("the borrower cancels before the start date: cancelled, and the lender is emailed", async () => {
+  test("the borrower cancels while the deposit is due: cancelled, and the lender is emailed", async () => {
     const { t, alice, bob, toolId } = await setup();
-    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(1), d(3));
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "awaiting_deposit", d(1), d(3));
     await bob.mutation(api.loans.cancel, { loanId });
     expect(await statusOf(t, loanId)).toBe("cancelled");
     const rows = await outboxOf(t);
@@ -364,19 +419,9 @@ describe("calling off an approved loan before pickup (R34-1)", () => {
     expect(rows[0].payload.recipient.email).toBe("alice@example.com");
   });
 
-  test("the borrower cannot cancel on the start date or later → LOAN_STARTED", async () => {
+  test("the lender withdraws while the deposit is due: cancelled, and the borrower is emailed", async () => {
     const { t, alice, bob, toolId } = await setup();
-    const today = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(0), d(2));
-    const past = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(-2), d(2));
-    expect(await code(bob.mutation(api.loans.cancel, { loanId: today }))).toBe("LOAN_STARTED");
-    expect(await code(bob.mutation(api.loans.cancel, { loanId: past }))).toBe("LOAN_STARTED");
-    expect(await statusOf(t, today)).toBe("approved");
-    expect(await outboxOf(t)).toHaveLength(0);
-  });
-
-  test("the lender withdraws before the start date: cancelled, and the borrower is emailed", async () => {
-    const { t, alice, bob, toolId } = await setup();
-    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(1), d(3));
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "awaiting_deposit", d(0), d(3));
     await alice.mutation(api.loans.withdrawApproval, { loanId });
     expect(await statusOf(t, loanId)).toBe("cancelled");
     const rows = await outboxOf(t);
@@ -388,34 +433,35 @@ describe("calling off an approved loan before pickup (R34-1)", () => {
   test("an admin may withdraw too", async () => {
     const { t, alice, bob, toolId } = await setup();
     const admin = await asUser(t, { name: "Ada Admin", email: "ada@example.com", role: "admin" });
-    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(1), d(3));
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "awaiting_deposit", d(1), d(3));
     await admin.mutation(api.loans.withdrawApproval, { loanId });
     expect(await statusOf(t, loanId)).toBe("cancelled");
   });
 
-  test("the lender cannot withdraw on the start date or later → LOAN_STARTED", async () => {
+  test("a funded loan can't be cancelled or withdrawn: its deposit would be stranded → INVALID_TRANSITION", async () => {
     const { t, alice, bob, toolId } = await setup();
-    const today = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(0), d(2));
-    const past = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(-3), d(-1));
-    expect(await code(alice.mutation(api.loans.withdrawApproval, { loanId: today }))).toBe("LOAN_STARTED");
-    expect(await code(alice.mutation(api.loans.withdrawApproval, { loanId: past }))).toBe("LOAN_STARTED");
-    expect(await statusOf(t, today)).toBe("approved");
+    const admin = await asUser(t, { name: "Ada Admin", email: "ada@example.com", role: "admin" });
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(1), d(3));
+    expect(await code(bob.mutation(api.loans.cancel, { loanId }))).toBe("INVALID_TRANSITION");
+    expect(await code(alice.mutation(api.loans.withdrawApproval, { loanId }))).toBe("INVALID_TRANSITION");
+    expect(await code(admin.mutation(api.loans.withdrawApproval, { loanId }))).toBe("INVALID_TRANSITION");
+    expect(await statusOf(t, loanId)).toBe("approved");
     expect(await outboxOf(t)).toHaveLength(0);
   });
 
-  test("the borrower cannot withdraw, and the lender cannot cancel, an approved loan → FORBIDDEN", async () => {
+  test("the borrower cannot withdraw, and the lender cannot cancel → FORBIDDEN", async () => {
     const { t, alice, bob, toolId } = await setup();
-    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(1), d(3));
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "awaiting_deposit", d(1), d(3));
     expect(await code(bob.mutation(api.loans.withdrawApproval, { loanId }))).toBe("FORBIDDEN");
     expect(await code(alice.mutation(api.loans.cancel, { loanId }))).toBe("FORBIDDEN");
   });
 
   test("an unrelated user can neither cancel nor withdraw → FORBIDDEN", async () => {
     const { t, alice, bob, cara, toolId } = await setup();
-    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(1), d(3));
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "awaiting_deposit", d(1), d(3));
     expect(await code(cara.mutation(api.loans.cancel, { loanId }))).toBe("FORBIDDEN");
     expect(await code(cara.mutation(api.loans.withdrawApproval, { loanId }))).toBe("FORBIDDEN");
-    expect(await statusOf(t, loanId)).toBe("approved");
+    expect(await statusOf(t, loanId)).toBe("awaiting_deposit");
   });
 
   test("withdrawing a pending loan → INVALID_TRANSITION", async () => {
@@ -424,13 +470,82 @@ describe("calling off an approved loan before pickup (R34-1)", () => {
     expect(await code(alice.mutation(api.loans.withdrawApproval, { loanId }))).toBe("INVALID_TRANSITION");
   });
 
-  test("a cancelled approved loan frees the dates", async () => {
+  test("a withdrawn approval frees the dates", async () => {
     const { t, alice, bob, cara, toolId } = await setup();
-    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(1), d(3));
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "awaiting_deposit", d(1), d(3));
     await alice.mutation(api.loans.withdrawApproval, { loanId });
     const other = await seedLoan(t, toolId, alice.userId, cara.userId, "pending", d(2), d(3));
     await alice.mutation(api.loans.approve, { loanId: other });
-    expect(await statusOf(t, other)).toBe("approved");
+    expect(await statusOf(t, other)).toBe("awaiting_deposit");
+  });
+});
+
+describe("escrow outcomes (escrowRecords.applyChainState)", () => {
+  const PDA = "11111111111111111111111111111111";
+  const apply = (t: T, loanId: Id<"loans">, state: "funded" | "released" | "claimed" | "reclaimed", tx?: string) =>
+    t.mutation(internal.escrowRecords.applyChainState, { loanId, state, loanPda: PDA, ...(tx ? { tx } : {}) });
+  const get = (t: T, id: Id<"loans">) => t.run((ctx) => ctx.db.get(id));
+
+  test("funded: awaiting_deposit → approved, with the account and transaction recorded; no email", async () => {
+    const { t, alice, bob, toolId } = await setup();
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "awaiting_deposit", d(1), d(3));
+    expect(await apply(t, loanId, "funded", "sigFund")).toEqual({ status: "approved" });
+    expect(await get(t, loanId)).toMatchObject({ status: "approved", loanPda: PDA, fundTx: "sigFund" });
+    expect((await get(t, loanId))?.fundedAt).toBeTypeOf("number");
+    expect(await t.run((ctx) => ctx.db.query("outbox").collect())).toHaveLength(0);
+  });
+
+  test("released: approved → returned, returnedAt set, and the borrower gets the loan_returned email", async () => {
+    const { t, alice, bob, toolId } = await setup();
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(-2), d(1));
+    expect(await apply(t, loanId, "released", "sigRelease")).toEqual({ status: "returned" });
+    const loan = await get(t, loanId);
+    expect(loan).toMatchObject({ status: "returned", releaseTx: "sigRelease" });
+    expect(loan?.returnedAt).toBeTypeOf("number");
+    const rows = await t.run((ctx) => ctx.db.query("outbox").collect());
+    expect(rows.map((r) => r.type)).toEqual(["loan_returned"]);
+    expect(rows[0].payload.recipient.email).toBe("bob@example.com");
+  });
+
+  test("claimed: approved → defaulted; reclaimed: approved → reclaimed", async () => {
+    const { t, alice, bob, toolId } = await setup();
+    const a = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(-9), d(-6));
+    const b = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(-29), d(-25));
+    expect(await apply(t, a, "claimed", "sigClaim")).toEqual({ status: "defaulted" });
+    expect(await apply(t, b, "reclaimed", "sigReclaim")).toEqual({ status: "reclaimed" });
+    expect(await get(t, a)).toMatchObject({ status: "defaulted", claimTx: "sigClaim" });
+    expect(await get(t, b)).toMatchObject({ status: "reclaimed", reclaimTx: "sigReclaim" });
+  });
+
+  test("an unverified funding is applied on the way: awaiting_deposit + released → returned", async () => {
+    const { t, alice, bob, toolId } = await setup();
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "awaiting_deposit", d(1), d(3));
+    expect(await apply(t, loanId, "released")).toEqual({ status: "returned" });
+  });
+
+  test("idempotent: the same state again changes nothing and sends no second email", async () => {
+    const { t, alice, bob, toolId } = await setup();
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(-2), d(1));
+    await apply(t, loanId, "released", "sigRelease");
+    const first = await get(t, loanId);
+    expect(await apply(t, loanId, "released", "otherSig")).toEqual({ status: "returned" });
+    const again = await get(t, loanId);
+    expect(again?.releaseTx).toBe("sigRelease");
+    expect(again?.returnedAt).toBe(first?.returnedAt);
+    expect(await t.run((ctx) => ctx.db.query("outbox").collect())).toHaveLength(1);
+  });
+
+  test("a loan called off in LendLoop but funded on-chain keeps its status, with the account recorded", async () => {
+    const { t, alice, bob, toolId } = await setup();
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "cancelled", d(1), d(3));
+    expect(await apply(t, loanId, "funded", "sigFund")).toEqual({ status: "cancelled" });
+    expect(await get(t, loanId)).toMatchObject({ status: "cancelled", loanPda: PDA, fundTx: "sigFund" });
+  });
+
+  test("a returned loan's on-chain state can't be rewritten to defaulted", async () => {
+    const { t, alice, bob, toolId } = await setup();
+    const loanId = await seedLoan(t, toolId, alice.userId, bob.userId, "returned", d(-5), d(-2));
+    expect(await apply(t, loanId, "claimed")).toEqual({ status: "returned" });
   });
 });
 
@@ -462,6 +577,20 @@ describe("expireStale (R34-2)", () => {
     expect(status(approvedPast)).toBe("approved");
     expect(status(declinedPast)).toBe("declined");
     expect(loans.find((l) => l._id === past)?.decidedAt).toBeTypeOf("number");
+    expect(outbox).toHaveLength(0);
+  });
+
+  test("approvals not funded by their start date expire; one starting today does not", async () => {
+    const { t, alice, bob, toolId } = await setup();
+    const started = await seedLoan(t, toolId, alice.userId, bob.userId, "awaiting_deposit", d(-1), d(2));
+    const startsToday = await seedLoan(t, toolId, alice.userId, bob.userId, "awaiting_deposit", d(0), d(2));
+    const funded = await seedLoan(t, toolId, alice.userId, bob.userId, "approved", d(-1), d(2));
+    expect(await t.mutation(internal.loans.expireStale, {})).toEqual({ expired: 1 });
+    const { loans, outbox } = await rowsOf(t);
+    const status = (id: Id<"loans">) => loans.find((l) => l._id === id)?.status;
+    expect(status(started)).toBe("expired");
+    expect(status(startsToday)).toBe("awaiting_deposit");
+    expect(status(funded)).toBe("approved");
     expect(outbox).toHaveLength(0);
   });
 

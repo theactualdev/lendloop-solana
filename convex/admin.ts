@@ -27,11 +27,14 @@ export type AdminLoanView = LoanView & {
 
 const loanStatus = v.union(
   v.literal("pending"),
+  v.literal("awaiting_deposit"),
   v.literal("approved"),
   v.literal("declined"),
   v.literal("cancelled"),
   v.literal("returned"),
   v.literal("expired"),
+  v.literal("defaulted"),
+  v.literal("reclaimed"),
 );
 
 export const removeListing = adminMutation({

@@ -49,6 +49,7 @@ describe("auth wrappers and users", () => {
       name: "Bob",
       role: "user",
       trustedLender: false,
+      walletPubkey: null,
     });
   });
 

@@ -27,9 +27,16 @@ export default defineSchema({
     email: v.string(),
     role: v.union(v.literal("admin"), v.literal("user")),
     trustedLender: v.boolean(),
+    // The Solana wallet this member proved they control (base58). One wallet per
+    // account, needed to list a tool or ask to borrow one.
+    walletPubkey: v.optional(v.string()),
+    // The one-time nonce of a wallet link in progress, and when it stops working.
+    walletNonce: v.optional(v.string()),
+    walletNonceExpiresAt: v.optional(v.number()),
   })
     .index("by_token", ["tokenIdentifier"])
-    .index("by_email", ["email"]),
+    .index("by_email", ["email"])
+    .index("by_wallet", ["walletPubkey"]),
 
   tools: defineTable({
     ownerId: v.id("users"),
@@ -42,6 +49,9 @@ export default defineSchema({
     removedAt: v.optional(v.number()),
     removedBy: v.optional(v.id("users")),
     removedReason: v.optional(v.string()),
+    // The deposit a borrower locks in escrow, in lamports. Missing means
+    // DEFAULT_DEPOSIT_LAMPORTS (convex/lib/escrow.ts).
+    depositLamports: v.optional(v.number()),
   })
     .index("by_owner", ["ownerId"])
     .index("by_status_category", ["status", "category"])
@@ -55,19 +65,41 @@ export default defineSchema({
     endDate: v.string(),
     status: v.union(
       v.literal("pending"),
+      // Approved by the lender; the borrower has not funded the escrow yet.
+      v.literal("awaiting_deposit"),
+      // Funded: the deposit is in escrow and the tool is out.
       v.literal("approved"),
       v.literal("declined"),
       v.literal("cancelled"),
       v.literal("returned"),
       v.literal("expired"),
+      // The lender claimed the deposit after the grace period.
+      v.literal("defaulted"),
+      // The borrower took the deposit back after the lender's claim window.
+      v.literal("reclaimed"),
     ),
     decidedAt: v.optional(v.number()),
     returnedAt: v.optional(v.number()),
+    // Escrow terms, fixed when the lender approves (convex/lib/escrow.ts).
+    depositLamports: v.optional(v.number()),
+    /** Hex SHA-256 of the loan id: the loan account's PDA seed. */
+    loanSeed: v.optional(v.string()),
+    dueTs: v.optional(v.number()),
+    graceSecs: v.optional(v.number()),
+    reclaimSecs: v.optional(v.number()),
+    // Recorded only after the escrow verification reads them on-chain.
+    loanPda: v.optional(v.string()),
+    fundTx: v.optional(v.string()),
+    releaseTx: v.optional(v.string()),
+    claimTx: v.optional(v.string()),
+    reclaimTx: v.optional(v.string()),
+    fundedAt: v.optional(v.number()),
   })
     .index("by_tool_status", ["toolId", "status"])
     .index("by_borrower", ["borrowerId"])
     .index("by_lender", ["lenderId"])
-    .index("by_status_end", ["status", "endDate"]),
+    .index("by_status_end", ["status", "endDate"])
+    .index("by_status_start", ["status", "startDate"]),
 
   outbox: defineTable({
     eventId: v.string(),
@@ -95,6 +127,8 @@ export default defineSchema({
       v.literal("notification_sent"),
       v.literal("reminder_sent"),
       v.literal("reminder_failed"),
+      // The lender was told the deposit is claimable (once per loan).
+      v.literal("claimable_sent"),
     ),
     idempotencyKey: v.string(),
     at: v.number(),

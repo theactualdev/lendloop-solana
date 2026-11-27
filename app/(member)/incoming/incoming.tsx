@@ -51,9 +51,17 @@ function IncomingSections() {
 
   const waiting = incoming.filter((l) => l.status === "pending");
   const out = incoming
-    .filter((l) => l.status === "approved")
+    .filter((l) => l.status === "approved" || l.status === "awaiting_deposit")
     .sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.endDate.localeCompare(b.endDate));
-  const recent = incoming.filter((l) => l.status === "returned" || l.status === "declined" || l.status === "cancelled" || l.status === "expired");
+  const recent = incoming.filter(
+    (l) =>
+      l.status === "returned" ||
+      l.status === "declined" ||
+      l.status === "cancelled" ||
+      l.status === "expired" ||
+      l.status === "defaulted" ||
+      l.status === "reclaimed",
+  );
 
   return (
     <>

@@ -18,16 +18,28 @@ type ActivityLike = { kind: string; at: number; detail?: string };
 
 /** The fields of an AdminLoanView these helpers read. */
 export type AdminLoanLike = {
-  status: "pending" | "approved" | "declined" | "cancelled" | "returned" | "expired";
+  status:
+    | "pending"
+    | "awaiting_deposit"
+    | "approved"
+    | "declined"
+    | "cancelled"
+    | "returned"
+    | "expired"
+    | "defaulted"
+    | "reclaimed";
   overdue: boolean;
   activity: readonly ActivityLike[];
   deliveryFailed: boolean;
   lastEmail: { kind: string; at: number; failed: boolean } | null;
 };
 
-/** Approved means approved and not overdue; Overdue means approved and overdue. */
+/**
+ * Approved means approved and not overdue; Overdue means approved and overdue.
+ * An approval waiting for its deposit is still open, so it sits with Pending.
+ */
 export function loanTab(loan: Pick<AdminLoanLike, "status" | "overdue">): Exclude<AdminTab, "all"> {
-  if (loan.status === "pending") return "pending";
+  if (loan.status === "pending" || loan.status === "awaiting_deposit") return "pending";
   if (loan.status === "approved") return loan.overdue ? "overdue" : "approved";
   return "closed";
 }

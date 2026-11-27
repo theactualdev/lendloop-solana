@@ -54,7 +54,7 @@ function YourLoansList({ today }: { today: string }) {
   if (loans === undefined) return <YourLoansSkeleton />;
 
   const open = loans
-    .filter((loan) => loan.status === "pending" || loan.status === "approved")
+    .filter((loan) => loan.status === "pending" || loan.status === "awaiting_deposit" || loan.status === "approved")
     .sort((a, b) => rank(a, today) - rank(b, today) || a.startDate.localeCompare(b.startDate));
 
   if (open.length === 0) {
@@ -98,6 +98,9 @@ function LoanSlip({ loan, today }: { loan: LoanView; today: string }) {
   } else if (loan.status === "approved") {
     mark = <span className="font-mono text-[11px] font-semibold tracking-[0.1em] text-ok-ink uppercase">Approved</span>;
     line = `From ${lender} · ${dates}`;
+  } else if (loan.status === "awaiting_deposit") {
+    mark = <span className="font-mono text-[11px] font-semibold tracking-[0.1em] text-violet uppercase">Deposit due</span>;
+    line = `From ${lender} · ${dates} · deposit to activate`;
   } else {
     mark = <span className="font-mono text-[11px] font-semibold tracking-[0.1em] text-violet uppercase">Pending</span>;
     line = `From ${lender} · ${dates}`;

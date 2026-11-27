@@ -26,6 +26,7 @@ import { firstName } from "./lib/loanView";
 import { cleanText } from "./lib/text";
 import { declinePendingRequests } from "./lib/toolLifecycle";
 import { nextShortCode } from "./lib/shortCode";
+import { DEFAULT_DEPOSIT_LAMPORTS, depositOf, isValidDeposit } from "./lib/escrow";
 
 export type ToolCard = {
   _id: Id<"tools">;
@@ -34,6 +35,8 @@ export type ToolCard = {
   category: Category;
   condition: Condition;
   description: string;
+  /** What a borrower locks in escrow when the lender approves. */
+  depositLamports: number;
   ownerFirstName: string;
   ownerTrusted: boolean;
   availability: "available" | "on_loan";
@@ -69,6 +72,11 @@ function cleanCategory(raw: string): Category {
 function cleanCondition(raw: string): Condition {
   if (!(CONDITIONS as readonly string[]).includes(raw)) fail("INVALID_INPUT", "unknown condition");
   return raw as Condition;
+}
+
+function cleanDeposit(raw: number): number {
+  if (!isValidDeposit(raw)) fail("INVALID_INPUT", "deposit out of range");
+  return raw;
 }
 
 // ---- projection -----------------------------------------------------------
@@ -132,6 +140,7 @@ async function buildCards(
         category: tool.category,
         condition: tool.condition,
         description: tool.description,
+        depositLamports: depositOf(tool),
         ownerFirstName: firstName(owner?.name),
         ownerTrusted: owner?.trustedLender ?? false,
         availability: isOnLoan(approved, today) ? "on_loan" : "available",
@@ -216,12 +225,17 @@ export const create = memberMutation({
     category: v.string(),
     condition: v.string(),
     description: v.string(),
+    /** The deposit in lamports; missing means DEFAULT_DEPOSIT_LAMPORTS. */
+    depositLamports: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<Id<"tools">> => {
+    // The deposit is released to, or claimed by, the lender's wallet.
+    if (!ctx.viewer.walletPubkey) fail("WALLET_REQUIRED");
     const name = cleanName(args.name);
     const category = cleanCategory(args.category);
     const condition = cleanCondition(args.condition);
     const description = cleanDescription(args.description);
+    const depositLamports = cleanDeposit(args.depositLamports ?? DEFAULT_DEPOSIT_LAMPORTS);
     await enforceRateLimit(ctx, "tools.create", ctx.viewer._id);
     return ctx.db.insert("tools", {
       ownerId: ctx.viewer._id,
@@ -231,6 +245,7 @@ export const create = memberMutation({
       description,
       shortCode: await nextShortCode(ctx, category),
       status: "active",
+      depositLamports,
     });
   },
 });
@@ -242,14 +257,17 @@ export const update = memberMutation({
     category: v.optional(v.string()),
     condition: v.optional(v.string()),
     description: v.optional(v.string()),
+    depositLamports: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await ownedActiveTool(ctx, ctx.viewer, args.toolId);
-    const patch: Partial<Pick<Doc<"tools">, "name" | "category" | "condition" | "description">> = {};
+    const patch: Partial<Pick<Doc<"tools">, "name" | "category" | "condition" | "description" | "depositLamports">> = {};
     if (args.name !== undefined) patch.name = cleanName(args.name);
     if (args.category !== undefined) patch.category = cleanCategory(args.category);
     if (args.condition !== undefined) patch.condition = cleanCondition(args.condition);
     if (args.description !== undefined) patch.description = cleanDescription(args.description);
+    // A new deposit applies to requests approved from now on; approved loans keep their own.
+    if (args.depositLamports !== undefined) patch.depositLamports = cleanDeposit(args.depositLamports);
     await ctx.db.patch(args.toolId, patch);
   },
 });
