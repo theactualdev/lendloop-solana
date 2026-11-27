@@ -1,11 +1,15 @@
 > [!NOTE]
-> This is the `hosted-demo` branch, which runs the live demo. It sends email straight from Convex through Brevo, because there is no free always-on host for n8n. `main` is the n8n implementation.
+> **LendLoop Solana** is LendLoop rebuilt for the Dev3pack Global Hackathon (27–29 Nov 2026). A borrower locks a deposit in an on-chain escrow on Solana devnet when a request is approved. The lender's "Confirm returned" releases it, and the lender can claim it once the loan is overdue past a grace period.
+>
+> This repo starts from the `hosted-demo` branch of [theactualdev/lendloop](https://github.com/theactualdev/lendloop), the version that sends email straight from Convex through Brevo. Its starting commit is tagged [`pre-hackathon`](https://github.com/theactualdev/lendloop-solana/tree/pre-hackathon), so [the diff from that tag](https://github.com/theactualdev/lendloop-solana/compare/pre-hackathon...main) is exactly what was built during the event. The rest of this README describes the board as it was before the hackathon, and is updated as the Solana work lands.
+>
+> **Disclosure.** The lending board (listings, requests, approvals, RBAC, email automation) predates the hackathon. The Solana escrow program, wallet identity, on-chain loan lifecycle and overdue-claim flow were built during the event.
 
 # LendLoop
 
 **Borrow what you need. Lend what you don't.**
 
-**Live demo: <https://lendloop-eight-flame.vercel.app>.**
+**Live demo of the pre-hackathon board: <https://lendloop-eight-flame.vercel.app>.**
 
 LendLoop is a neighborhood tool-lending board. Neighbors list the tools they are willing to lend, ask to borrow each other's tools for a date range, and approve or decline the requests they receive. n8n handles the automation: an email when a request is created or changes status, and a daily reminder for overdue loans. Both directions are signed, retried and idempotent.
 
