@@ -1,0 +1,22 @@
+skip_local_validator = true
+
+[toolchain]
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+lendloop_escrow = "GYq3k646oa2rDHHiC6oAZvbcX5S8JwMoG2R1PS8C9q3G"
+
+[programs.devnet]
+lendloop_escrow = "GYq3k646oa2rDHHiC6oAZvbcX5S8JwMoG2R1PS8C9q3G"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test"
+
+[hooks]

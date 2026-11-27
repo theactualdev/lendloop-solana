@@ -1,0 +1,361 @@
+{
+  "address": "GYq3k646oa2rDHHiC6oAZvbcX5S8JwMoG2R1PS8C9q3G",
+  "metadata": {
+    "name": "lendloop_escrow",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "LendLoop deposit escrow: fund on approval, release on return, claim when overdue"
+  },
+  "instructions": [
+    {
+      "name": "claim_overdue",
+      "docs": [
+        "Signed by the lender, once `now > due_ts + grace_secs` and until the",
+        "reclaim window opens (`now <= due_ts + grace_secs + reclaim_secs`): the",
+        "deposit goes to the lender."
+      ],
+      "discriminator": [
+        6,
+        229,
+        184,
+        62,
+        70,
+        27,
+        61,
+        149
+      ],
+      "accounts": [
+        {
+          "name": "lender",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "loan"
+          ]
+        },
+        {
+          "name": "loan",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "create_and_fund",
+      "docs": [
+        "Signed by the borrower. Creates the loan account (the borrower pays its",
+        "rent) and moves `amount` lamports into it."
+      ],
+      "discriminator": [
+        81,
+        241,
+        83,
+        179,
+        19,
+        203,
+        167,
+        64
+      ],
+      "accounts": [
+        {
+          "name": "borrower",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "lender",
+          "docs": [
+            "loan in its database before treating the loan as funded."
+          ]
+        },
+        {
+          "name": "loan",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  97,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "loan_seed"
+              },
+              {
+                "kind": "account",
+                "path": "borrower"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "loan_seed",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "due_ts",
+          "type": "i64"
+        },
+        {
+          "name": "grace_secs",
+          "type": "i64"
+        },
+        {
+          "name": "reclaim_secs",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "reclaim",
+      "docs": [
+        "Signed by the borrower, once `now > due_ts + grace_secs + reclaim_secs`",
+        "and the lender has neither released nor claimed: the deposit goes back",
+        "to the borrower."
+      ],
+      "discriminator": [
+        44,
+        177,
+        236,
+        249,
+        145,
+        109,
+        163,
+        186
+      ],
+      "accounts": [
+        {
+          "name": "borrower",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "loan"
+          ]
+        },
+        {
+          "name": "loan",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "release",
+      "docs": [
+        "Signed by the lender: the tool came back, so the deposit goes back to",
+        "the borrower."
+      ],
+      "discriminator": [
+        253,
+        249,
+        15,
+        206,
+        28,
+        127,
+        193,
+        241
+      ],
+      "accounts": [
+        {
+          "name": "lender",
+          "signer": true
+        },
+        {
+          "name": "borrower",
+          "writable": true,
+          "relations": [
+            "loan"
+          ]
+        },
+        {
+          "name": "loan",
+          "writable": true
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Loan",
+      "discriminator": [
+        20,
+        195,
+        70,
+        117,
+        165,
+        227,
+        182,
+        1
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "ZeroAmount",
+      "msg": "The deposit must be more than zero"
+    },
+    {
+      "code": 6001,
+      "name": "DueInPast",
+      "msg": "The due time must be in the future"
+    },
+    {
+      "code": 6002,
+      "name": "NegativePeriod",
+      "msg": "Grace and reclaim periods can't be negative"
+    },
+    {
+      "code": 6003,
+      "name": "TimeOverflow",
+      "msg": "Due time plus grace and reclaim periods overflows"
+    },
+    {
+      "code": 6004,
+      "name": "SameParty",
+      "msg": "The lender and the borrower must be different wallets"
+    },
+    {
+      "code": 6005,
+      "name": "NotLender",
+      "msg": "Only this loan's lender can do that"
+    },
+    {
+      "code": 6006,
+      "name": "NotBorrower",
+      "msg": "Only this loan's borrower can do that"
+    },
+    {
+      "code": 6007,
+      "name": "NotFunded",
+      "msg": "The loan is not funded: it was already released, claimed or reclaimed"
+    },
+    {
+      "code": 6008,
+      "name": "GracePeriodActive",
+      "msg": "The grace period has not ended yet"
+    },
+    {
+      "code": 6009,
+      "name": "ReclaimWindowActive",
+      "msg": "The lender's claim window has not ended yet"
+    },
+    {
+      "code": 6010,
+      "name": "ClaimWindowClosed",
+      "msg": "The lender's claim window has ended; only the borrower can reclaim now"
+    }
+  ],
+  "types": [
+    {
+      "name": "Loan",
+      "docs": [
+        "One loan's escrow. 8 (discriminator) + 98 = 106 bytes, never closed.",
+        "",
+        "The field order is part of the public layout: reputation reads filter on",
+        "`lender` at offset 8 and `borrower` at offset 40 with `memcmp`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lender",
+            "type": "pubkey"
+          },
+          {
+            "name": "borrower",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "Deposit in lamports. The account also holds its own rent, which never",
+              "leaves it."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "due_ts",
+            "docs": [
+              "Unix seconds. The loan is overdue after this."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "grace_secs",
+            "type": "i64"
+          },
+          {
+            "name": "reclaim_secs",
+            "type": "i64"
+          },
+          {
+            "name": "state",
+            "docs": [
+              "One of the `STATE_*` constants."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    }
+  ],
+  "constants": [
+    {
+      "name": "LOAN_SEED",
+      "docs": [
+        "Loan accounts live at `[LOAN_SEED, sha256(convex loan id), borrower]`."
+      ],
+      "type": "bytes",
+      "value": "[108, 111, 97, 110]"
+    },
+    {
+      "name": "STATE_CLAIMED",
+      "type": "u8",
+      "value": "2"
+    },
+    {
+      "name": "STATE_FUNDED",
+      "docs": [
+        "`Loan.state` values."
+      ],
+      "type": "u8",
+      "value": "0"
+    },
+    {
+      "name": "STATE_RECLAIMED",
+      "type": "u8",
+      "value": "3"
+    },
+    {
+      "name": "STATE_RELEASED",
+      "type": "u8",
+      "value": "1"
+    }
+  ]
+}
