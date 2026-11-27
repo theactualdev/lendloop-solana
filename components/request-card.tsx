@@ -29,6 +29,7 @@ import {
 import { toastError } from "@/lib/errors";
 import { neighborName } from "@/lib/names";
 import { alreadyAsked, backOn } from "@/lib/tool-status";
+import { formatSol } from "@/convex/lib/escrow";
 
 /*
  * The board's side panel (screen D): an index card for the picked tool, a month
@@ -53,6 +54,9 @@ export function RequestCard({ id, tool, today, selection, onSelectionChange }: R
   // The viewer's own loans, to stop a second ask for the same days (the
   // backend answers ALREADY_REQUESTED too). Skipped when there is nothing to ask.
   const myLoans = useQuery(api.loans.myRequests, tool && !tool.isMine ? {} : "skip");
+  // Asking needs a linked wallet: the deposit is funded from it (Convex enforces it too).
+  const viewer = useQuery(api.users.viewer);
+  const noWallet = viewer !== undefined && viewer !== null && viewer.walletPubkey === null;
   const [sending, setSending] = useState(false);
   // The tool and dates of the request this card just sent, so the button reads
   // "Requested" until the tool or the dates change.
@@ -73,7 +77,9 @@ export function RequestCard({ id, tool, today, selection, onSelectionChange }: R
           ? "sent"
           : alreadyAsked(tool, dates, myLoans)
             ? "asked"
-            : null;
+            : noWallet
+              ? "no-wallet"
+              : null;
 
   async function send() {
     if (!tool || !dates || !askKey || blocked) return;
@@ -149,6 +155,10 @@ export function RequestCard({ id, tool, today, selection, onSelectionChange }: R
                 </>
               )}
             </p>
+            <p>
+              Deposit <strong className="font-semibold text-ink">{formatSol(tool.depositLamports)}</strong>, held in
+              escrow on Solana until the tool is back
+            </p>
           </>
         ) : (
           <p>Choose a tool from the list to see who lends it and when it&apos;s free.</p>
@@ -206,6 +216,14 @@ export function RequestCard({ id, tool, today, selection, onSelectionChange }: R
             </span>
           ) : blocked === "no-dates" ? (
             "Pick your dates on the calendar or under “When do you need it?”, from today up to 30 days."
+          ) : blocked === "no-wallet" ? (
+            <span className="text-ink-soft">
+              <span className="font-semibold">Link a Solana wallet first:</span> the deposit comes from it if{" "}
+              {neighborName(owner)} approves.{" "}
+              <Link href="/wallet" className="font-semibold text-ink underline underline-offset-2">
+                Link a wallet
+              </Link>
+            </span>
           ) : blocked === "asked" ? (
             <span className="text-ink-soft">
               <span className="font-semibold">You&apos;ve already asked for some of these days.</span>{" "}
@@ -216,8 +234,9 @@ export function RequestCard({ id, tool, today, selection, onSelectionChange }: R
               {blocked === "sent" ? (
                 <span className="font-semibold text-ok-ink">Request sent. </span>
               ) : null}
-              {neighborName(owner, { capitalize: true })} gets an email and can approve or decline.
-              You&apos;ll see the answer under {myRequestsLink}.
+              {neighborName(owner, { capitalize: true })} gets an email and can approve or decline. If approved,
+              you lock the {tool ? formatSol(tool.depositLamports) : ""} deposit to activate the loan. You&apos;ll see
+              the answer under {myRequestsLink}.
             </>
           )}
         </p>

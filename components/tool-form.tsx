@@ -1,7 +1,8 @@
 "use client";
 
 import { useId, useRef, useState, type FormEvent, type Ref } from "react";
-import { useMutation } from "convex/react";
+import Link from "next/link";
+import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import { CATEGORIES, CATEGORY_LABELS, CONDITIONS, CONDITION_LABELS } from "@/convex/lib/constants";
@@ -68,6 +69,9 @@ export function ToolForm({
   const [busy, setBusy] = useState(false);
 
   const create = useMutation(api.tools.create);
+  // Listing needs a linked wallet: deposits are released to it or claimed into it.
+  const viewer = useQuery(api.users.viewer);
+  const noWallet = !tool && viewer !== undefined && viewer !== null && viewer.walletPubkey === null;
   const update = useMutation(api.tools.update);
 
   const editing = tool !== undefined;
@@ -298,8 +302,18 @@ export function ToolForm({
             Neighbors see only your first name next to this listing. Your email stays private.
           </p>
 
+          {noWallet ? (
+            <p className="m-0 rounded-md border border-alert-line px-3.5 py-3 text-[13px] leading-normal text-ink-soft">
+              <span className="font-semibold text-ink">Link a Solana wallet before you list.</span> Deposits are released
+              from, or claimed into, that wallet.{" "}
+              <Link href="/wallet" className="font-semibold text-ink underline underline-offset-2">
+                Link a wallet
+              </Link>
+            </p>
+          ) : null}
+
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" size="lg" className="flex-1" disabled={busy}>
+            <Button type="submit" size="lg" className="flex-1" disabled={busy || noWallet}>
               {busy ? "Saving…" : editing ? "Save changes" : "List tool"}
             </Button>
             <Button type="button" variant="outline" size="lg" onClick={cancel} disabled={busy}>
