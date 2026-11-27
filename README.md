@@ -19,6 +19,103 @@ Stack: Next.js 16 (App Router), Clerk, Convex, n8n, TypeScript, Tailwind v4 and 
 - [RBAC matrix](#rbac-matrix) · [Security decisions](#security-decisions) · [Data minimization](#data-minimization) · [Reliability](#reliability)
 - [Requirements traceability](#requirements-traceability) · [Known limitations](#known-limitations) · [Production note](docs/PRODUCTION.md)
 
+## The Solana escrow (built during Dev3pack)
+
+**One line:** a tool-lending board where the deposit, not a reminder email, is what makes neighbours return things, and nobody has to trust the platform to hold the money.
+
+| | |
+|---|---|
+| Program (devnet) | [`GYq3k646oa2rDHHiC6oAZvbcX5S8JwMoG2R1PS8C9q3G`](https://explorer.solana.com/address/GYq3k646oa2rDHHiC6oAZvbcX5S8JwMoG2R1PS8C9q3G?cluster=devnet) |
+| Source | [`anchor/programs/lendloop_escrow`](anchor/programs/lendloop_escrow) (Anchor 1.1.2, Rust) |
+| IDL | [`lib/solana/idl.json`](lib/solana/idl.json) |
+| Tests | 25 LiteSVM tests in [`anchor/programs/lendloop_escrow/tests/escrow.rs`](anchor/programs/lendloop_escrow/tests/escrow.rs) |
+| What changed during the event | [`pre-hackathon...main`](https://github.com/theactualdev/lendloop-solana/compare/pre-hackathon...main) |
+
+### How a loan works now
+
+1. **Wallet.** Each member links one Solana wallet (Phantom, Solflare) on `/wallet` by signing a one-time message; Convex checks the Ed25519 signature before storing the public key. Browsing needs no wallet; listing a tool or asking to borrow one does, and Convex enforces that in the mutations.
+2. **Deposit on approval.** Each listing sets a deposit (0.05 SOL by default). Approving a request moves it to `awaiting_deposit` and fixes the escrow terms: the deposit, the due time (the start of the day after the end date, UTC), a 3-day grace period and a 14-day reclaim window. The dates are held until it's funded, cancelled, or expires after its start date.
+3. **Fund.** The borrower signs `create_and_fund` on the loan page. Their deposit moves into a `Loan` account (a PDA) owned by the program, not by LendLoop or the lender. `approved` now means funded.
+4. **Return.** The lender clicks "Confirm returned", which signs `release`: the deposit goes straight back to the borrower and the loan becomes `returned`.
+5. **Default.** Once the loan is past its due time plus the grace period, the lender can sign `claim_overdue` and the deposit goes to them (`defaulted`). The daily reminder run emails the lender once when that happens.
+6. **Lender disappears.** If the lender neither releases nor claims within 14 days after the grace period, the borrower can sign `reclaim` and take the deposit back (`reclaimed`). From that moment the lender can no longer claim.
+
+A funded loan can't be cancelled or withdrawn in LendLoop: that would strand the deposit. Before funding, cancel and withdraw work as before.
+
+```mermaid
+stateDiagram-v2
+  [*] --> pending: borrower asks
+  pending --> awaiting_deposit: lender approves
+  pending --> declined
+  pending --> cancelled
+  awaiting_deposit --> approved: create_and_fund (borrower)
+  awaiting_deposit --> cancelled: cancel / withdraw
+  awaiting_deposit --> expired: not funded by the start date
+  approved --> returned: release (lender)
+  approved --> defaulted: claim_overdue (lender, after grace)
+  approved --> reclaimed: reclaim (borrower, after the claim window)
+```
+
+### Nothing is taken on the browser's word
+
+Every on-chain step is two parts. The wallet signs and sends the instruction; then the browser calls the Convex action `escrow.verify`, which reads the loan account over RPC, checks that it belongs to the program and holds exactly the terms Convex approved (lender, borrower, amount, due time, grace and reclaim periods), and only then moves the loan. A transaction signature is recorded for the explorer link only after it's confirmed to be that instruction on that account. The same action is the "Check on-chain" button, so a loan whose browser closed mid-flow catches up later.
+
+### The program
+
+One account type and four instructions, about 200 lines of Rust.
+
+```text
+Loan (PDA at ["loan", sha256(convex loan id), borrower], 106 bytes, never closed)
+  offset 8   lender        Pubkey   <- memcmp filter for a lender's loans
+  offset 40  borrower      Pubkey   <- memcmp filter for a borrower's loans
+  offset 72  amount        u64      lamports
+  offset 80  due_ts        i64      unix seconds
+  offset 88  grace_secs    i64
+  offset 96  reclaim_secs  i64
+  offset 104 state         u8       0 Funded, 1 Released, 2 Claimed, 3 Reclaimed
+  offset 105 bump          u8
+```
+
+| Instruction | Signer | Allowed when | Deposit goes to |
+|---|---|---|---|
+| `create_and_fund(loan_seed, amount, due_ts, grace_secs, reclaim_secs)` | borrower | due time in the future, periods not negative, amount > 0, lender ≠ borrower | the loan account |
+| `release()` | lender | state Funded | borrower |
+| `claim_overdue()` | lender | state Funded, `due + grace < now ≤ due + grace + reclaim` | lender |
+| `reclaim()` | borrower | state Funded, `now > due + grace + reclaim` | borrower |
+
+- The borrower is part of the PDA's seeds, so someone who learns a loan id can't take its address first with other terms.
+- Lamports leave the account directly (the cookbook's "transfer from a PDA" pattern); its rent stays, so it stays rent-exempt and readable forever.
+- **Reputation** on `/wallet` and on each loan page is read from the chain: `getProgramAccounts` filtered on the 106-byte size and the wallet at offset 40 (borrower) or 8 (lender), fetching only the state byte. If devnet's RPC won't answer, the same counts come from Convex's records of verified outcomes.
+
+### Build, test and deploy the program
+
+The toolchain is Linux-only; on Windows it runs in WSL2 (Ubuntu 24.04): Rust, Solana CLI 3.1.10 and Anchor 1.1.2.
+
+```bash
+cd anchor
+anchor test        # builds the program, then runs the LiteSVM tests (no validator needed)
+solana program deploy target/deploy/lendloop_escrow.so \
+  --program-id target/deploy/lendloop_escrow-keypair.json -u devnet
+```
+
+The program keypair is not in the repo; deploying a fresh copy needs a new keypair and `anchor keys sync`, then the new address in `convex/lib/escrow.ts` and `lib/solana/idl.json`.
+
+### Demo script
+
+1. Ade lists a cordless drill with a 0.05 SOL deposit; Bisi asks to borrow it for 3 days; Ade approves.
+2. Bisi opens the loan, clicks "Deposit 0.05 SOL to activate" and signs in Phantom. The loan page shows the escrow account, its live state and the transaction.
+3. Ade clicks "Confirm returned": the SOL goes back to Bisi, and the account stays on-chain in state Released.
+4. The overdue path, live: `npx convex run demo:shortLoan '{"toolShortCode":"PWR 001","borrowerEmail":"<bisi>"}'` creates today's approval, due in 3 minutes with a 1-minute grace. Bisi funds it; a few minutes later Ade's "Claim deposit" unlocks and the SOL goes to Ade. `npx convex run email/reminders:sendDirectReminders` sends Ade the "deposit is claimable" email without waiting for 09:00.
+5. `/wallet` shows each member's record, read from the chain.
+
+Demo rule: don't dock Phantom as a side panel; signing fails there with `-32603` (the app says so).
+
+### Known limits
+
+- Nothing on-chain proves the tool came back, so a lender could claim the deposit for a returned tool after the grace period. Disputes are out of scope.
+- Devnet only, and native SOL only (no stablecoin deposits).
+- The loan account's rent (about 0.0016 SOL) is paid by the borrower and never returned, because the account is kept as the public record.
+
 ## Screenshots
 
 The signed-out landing page (`/`, 1280px wide):
@@ -273,6 +370,8 @@ After changing a workflow in the n8n editor, stop n8n, run `npm run n8n:export` 
 | `MAIL_FROM_NAME` | Convex env (hosted-demo, optional) | Sender name | Default `LendLoop` |
 | `APP_URL` | Convex env (hosted-demo) | Links in the emails the direct path sends (n8n reads its own `APP_URL`) | The Vercel URL, no trailing slash |
 | `ADMIN_ALERT_EMAIL` | Convex env (hosted-demo, optional) | Gets an alert when a day's direct reminders fail (on n8n this lives in `.env.n8n`) | Any address |
+| `NEXT_PUBLIC_SOLANA_RPC_URL` | `.env.local` / Vercel (optional) | The Solana RPC the browser uses; the CSP allows its origin too | Default `https://api.devnet.solana.com` |
+| `SOLANA_RPC_URL` | Convex env (optional) | The RPC `escrow.verify` reads loan accounts from | Default `https://api.devnet.solana.com` |
 | `N8N_USER_FOLDER` | `.env.n8n` | n8n's data folder: the SQLite database and encrypted credentials end up in `.n8n/` (git-ignored) | `./.n8n` |
 | `N8N_LISTEN_ADDRESS` | `.env.n8n` | Binds n8n to this machine only, so nobody else on the network can reach the editor or the webhooks (n8n's default listens on every interface) | `127.0.0.1` |
 | `N8N_ENCRYPTION_KEY` | `.env.n8n` | Encrypts the credentials in n8n's database. Never change it after the first start | 32 random bytes, base64 (step 2) |
