@@ -13,6 +13,7 @@ import type * as automation_endpoints from "../automation/endpoints.js";
 import type * as automation_outbox from "../automation/outbox.js";
 import type * as automation_payload from "../automation/payload.js";
 import type * as crons from "../crons.js";
+import type * as demo from "../demo.js";
 import type * as email_brevo from "../email/brevo.js";
 import type * as email_direct from "../email/direct.js";
 import type * as email_reminders from "../email/reminders.js";
@@ -55,6 +56,7 @@ declare const fullApi: ApiFromModules<{
   "automation/outbox": typeof automation_outbox;
   "automation/payload": typeof automation_payload;
   crons: typeof crons;
+  demo: typeof demo;
   "email/brevo": typeof email_brevo;
   "email/direct": typeof email_direct;
   "email/reminders": typeof email_reminders;
