@@ -32,6 +32,7 @@ const LENDER: Record<string, Sentence> = {
 export function activityText(event: ActivityEvent, perspective: Perspective, counterpartFirstName: string): string {
   if (event.kind === "reminder_sent") return "Reminder sent";
   if (event.kind === "reminder_failed") return "Reminder didn't send";
+  if (event.kind === "claimable_sent") return perspective === "lender" ? "Told you the deposit is claimable" : "The lender was told the deposit is claimable";
   if (event.kind !== "notification_sent") return "Activity";
 
   const table = perspective === "borrower" ? BORROWER : LENDER;

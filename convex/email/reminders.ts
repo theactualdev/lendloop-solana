@@ -3,7 +3,7 @@ import { internalAction } from "../_generated/server";
 import { todayUtc } from "../lib/availability";
 import { redactEmails } from "../lib/redact";
 import { readBrevoConfig, sendBrevoEmail } from "./brevo";
-import { adminAlertEmail, reminderEmail } from "./templates";
+import { adminAlertEmail, claimableEmail, reminderEmail } from "./templates";
 
 /*
  * Hosted demo only: the daily overdue reminders without n8n. Same feed
@@ -79,6 +79,24 @@ export const sendDirectReminders = internalAction({
         `direct-reminders-deferred:${asOf}`,
         `${loans.length - batch.length} reminders deferred to the next run (cap ${MAX_PER_RUN})`,
       );
+    }
+
+    // The lender's "deposit is claimable" email, once per loan. A failed send is
+    // not recorded, so the next run tries again.
+    const claimable = (
+      await ctx.runQuery(internal.automation.endpoints.claimableLoans, { nowSecs: Math.floor(Date.now() / 1000) })
+    ).slice(0, MAX_PER_RUN);
+    let claimFailed = 0;
+    for (const loan of claimable) {
+      const res = await sendBrevoEmail(cfg.config, {
+        to: { email: loan.lender.email, ...(loan.lender.firstName ? { name: loan.lender.firstName } : {}) },
+        ...claimableEmail(loan, cfg.config.appUrl),
+      });
+      if (res.ok) await ctx.runMutation(internal.automation.endpoints.recordClaimableNotice, { loanId: loan.loanId });
+      else claimFailed++;
+    }
+    if (claimFailed > 0) {
+      await record(`direct-claimable:${asOf}:${Date.now()}`, `${claimFailed} of ${claimable.length} claimable emails failed`);
     }
     if (failed === 0) return;
 

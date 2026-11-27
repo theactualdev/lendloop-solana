@@ -51,6 +51,59 @@ export const overdueLoans = internalQuery({
   },
 });
 
+/**
+ * Funded loans past their grace period whose lender hasn't been told yet that
+ * the deposit is claimable (claimable:<loanId>), up to the end of the claim
+ * window. Keyed by the escrow's own due time, not the end date, so the demo's
+ * short-grace loan counts too.
+ */
+export const claimableLoans = internalQuery({
+  args: { nowSecs: v.number() },
+  handler: async (ctx, { nowSecs }) => {
+    const loans = await ctx.db
+      .query("loans")
+      .withIndex("by_status_end", (q) => q.eq("status", "approved"))
+      .collect();
+    const out = [];
+    for (const loan of loans) {
+      if (loan.returnedAt !== undefined || loan.depositLamports === undefined) continue;
+      if (loan.dueTs === undefined || loan.graceSecs === undefined || loan.reclaimSecs === undefined) continue;
+      const claimableAfter = loan.dueTs + loan.graceSecs;
+      if (nowSecs <= claimableAfter || nowSecs > claimableAfter + loan.reclaimSecs) continue;
+      const claimKey = `claimable:${loan._id}`;
+      const prior = await ctx.db
+        .query("automationEvents")
+        .withIndex("by_key", (q) => q.eq("idempotencyKey", claimKey))
+        .first();
+      if (prior) continue;
+      const [tool, lender] = await Promise.all([ctx.db.get(loan.toolId), ctx.db.get(loan.lenderId)]);
+      if (!tool || !lender) continue;
+      out.push({
+        loanId: loan._id,
+        claimKey,
+        lender: { email: lender.email, firstName: firstName(lender.name) },
+        toolName: tool.name,
+        depositLamports: loan.depositLamports,
+      });
+    }
+    return out;
+  },
+});
+
+/** Records that the lender was told; a second call for the same loan writes nothing. */
+export const recordClaimableNotice = internalMutation({
+  args: { loanId: v.id("loans") },
+  handler: async (ctx, { loanId }) => {
+    const idempotencyKey = `claimable:${loanId}`;
+    const existing = await ctx.db
+      .query("automationEvents")
+      .withIndex("by_key", (q) => q.eq("idempotencyKey", idempotencyKey))
+      .first();
+    if (existing) return;
+    await ctx.db.insert("automationEvents", { loanId, kind: "claimable_sent", idempotencyKey, at: Date.now() });
+  },
+});
+
 async function upsertEvent(
   ctx: MutationCtx,
   loanId: Id<"loans">,

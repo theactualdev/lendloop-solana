@@ -5,7 +5,7 @@ import { todayUtc } from "../lib/availability";
 import { BREVO_URL } from "./brevo";
 import type { Id } from "../_generated/dataModel";
 import { MAX_PER_RUN } from "./reminders";
-import { reminderEmail } from "./templates";
+import { claimableEmail, reminderEmail } from "./templates";
 
 const DAY = 86_400_000;
 const ENV = ["EMAIL_TRANSPORT", "BREVO_API_KEY", "MAIL_FROM", "MAIL_FROM_NAME", "APP_URL", "ADMIN_ALERT_EMAIL"];
@@ -277,5 +277,81 @@ describe("direct overdue reminders", () => {
     expect(rows[0].message).not.toContain("@");
     expect(await events(t)).toHaveLength(1); // only the first was recorded
     expect(fetchMock).toHaveBeenCalledTimes(2); // stopped before the 3rd
+  });
+});
+
+describe("the lender's claimable-deposit email (same daily run)", () => {
+  const nowSecs = () => Math.floor(Date.now() / 1000);
+
+  async function fundedLoan(
+    t: T,
+    terms: { dueTs: number; graceSecs: number; reclaimSecs: number },
+    extra: { status?: "approved" | "returned" | "defaulted"; endDate?: string } = {},
+  ) {
+    return t.run(async (ctx) => {
+      const [lender, borrower] = await ctx.db.query("users").collect();
+      const tool = await ctx.db.query("tools").first();
+      return ctx.db.insert("loans", {
+        toolId: tool!._id,
+        lenderId: lender._id,
+        borrowerId: borrower._id,
+        startDate: todayUtc(),
+        endDate: extra.endDate ?? todayUtc(),
+        status: extra.status ?? "approved",
+        depositLamports: 50_000_000,
+        loanSeed: "00".repeat(32),
+        ...terms,
+      });
+    });
+  }
+
+  test("past the grace period: one email to the lender with the loan link, once", async () => {
+    const { t } = await setup();
+    // The demo loan: due a minute ago with a 30-second grace, ending today (so no overdue reminder).
+    const loanId = await fundedLoan(t, { dueTs: nowSecs() - 60, graceSecs: 30, reclaimSecs: 1_209_600 });
+    const fetchMock = stubFetch(ok);
+    await run(t);
+    await run(t);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const expected = claimableEmail(
+      { lender: { firstName: "Alice" }, toolName: "Drill", depositLamports: 50_000_000, loanId },
+      APP_URL,
+    );
+    expect(bodies(fetchMock)[0]).toMatchObject({
+      to: [{ email: "alice@example.com", name: "Alice" }],
+      subject: expected.subject,
+      textContent: expected.text,
+    });
+    expect(expected.text).toContain(`${APP_URL}/loans/${loanId}`);
+    expect(expected.text).toContain("0.05 SOL");
+    const evs = await events(t);
+    expect(evs).toHaveLength(1);
+    expect(evs[0]).toMatchObject({ kind: "claimable_sent", idempotencyKey: `claimable:${loanId}`, loanId });
+  });
+
+  test("not yet claimable, past the claim window, closed, or without escrow terms: no email", async () => {
+    const { t, overdue } = await setup();
+    await fundedLoan(t, { dueTs: nowSecs() - 60, graceSecs: 3600, reclaimSecs: 1_209_600 });
+    await fundedLoan(t, { dueTs: nowSecs() - 100, graceSecs: 10, reclaimSecs: 10 });
+    await fundedLoan(t, { dueTs: nowSecs() - 60, graceSecs: 30, reclaimSecs: 1_209_600 }, { status: "returned" });
+    await fundedLoan(t, { dueTs: nowSecs() - 60, graceSecs: 30, reclaimSecs: 1_209_600 }, { status: "defaulted" });
+    await overdue(todayUtc()); // an approved loan from before the escrow: no terms
+    const fetchMock = stubFetch(ok);
+    await run(t);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await events(t)).toEqual([]);
+  });
+
+  test("a failed send is not recorded, so the next run tries again", async () => {
+    const { t } = await setup();
+    await fundedLoan(t, { dueTs: nowSecs() - 60, graceSecs: 30, reclaimSecs: 1_209_600 });
+    stubFetch(async () => new Response("nope", { status: 500 }));
+    await run(t);
+    expect((await events(t)).filter((e) => e.kind === "claimable_sent")).toHaveLength(0);
+    expect((await failures(t)).some((f) => f.message.includes("claimable"))).toBe(true);
+    const fetchMock = stubFetch(ok);
+    await run(t);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((await events(t)).filter((e) => e.kind === "claimable_sent")).toHaveLength(1);
   });
 });

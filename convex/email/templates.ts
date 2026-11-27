@@ -1,4 +1,5 @@
 import type { NotificationPayload } from "../automation/payload";
+import { formatSol } from "../lib/escrow";
 
 /*
  * Plain-text emails for the direct (Brevo) path. Every string is a verbatim port of
@@ -62,6 +63,32 @@ export function reminderEmail(r: ReminderFields, appUrl: string): Email {
   return {
     subject: `Reminder: please return the ${r.toolName}`,
     text: `Hi ${r.borrower.firstName || "there"},\n\nThe ${r.toolName} you borrowed was due back on ${r.endDate} and is now ${r.daysOverdue} day${r.daysOverdue === 1 ? "" : "s"} overdue.\n\nPlease return it to the lender, who will mark it returned. Your requests: ${appUrl}/requests\n`,
+  };
+}
+
+export type ClaimableFields = {
+  lender: { firstName: string };
+  toolName: string;
+  depositLamports: number;
+  loanId: string;
+};
+
+/**
+ * To the lender, once, when a funded loan is past its grace period: the deposit
+ * is theirs to claim from the escrow. Not a loan event (no n8n twin): the daily
+ * reminder run sends it.
+ */
+export function claimableEmail(c: ClaimableFields, appUrl: string): Email {
+  return {
+    subject: `The deposit for your ${c.toolName} is claimable`,
+    text: `Hi ${c.lender.firstName || "there"},
+
+Your ${c.toolName} is overdue past its grace period and hasn't been marked returned. The ${formatSol(c.depositLamports)} deposit in escrow is now yours to claim on Solana.
+
+If the tool did come back, confirm the return instead and the deposit goes back to the borrower.
+
+Open the loan: ${appUrl}/loans/${c.loanId}
+`,
   };
 }
 
