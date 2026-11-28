@@ -126,8 +126,9 @@ function LinkCard() {
         ) : null}
         {matches ? <p className="text-sm font-semibold text-ok-ink">Connected to your linked wallet.</p> : null}
         <p className="text-xs leading-normal text-ink-muted">
-          Devnet only: use a wallet set to devnet, with devnet SOL from the faucet. If Phantom is docked as a side panel,
-          close it and reload: signing fails from the side panel.
+          Devnet only. In Phantom, turn on Settings → Developer Settings → Testnet Mode → Solana Devnet, and get devnet
+          SOL from the faucet. If Phantom is docked as a side panel, close it and reload: signing fails from the side
+          panel.
         </p>
       </div>
     </IndexCard>

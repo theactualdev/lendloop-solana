@@ -18,9 +18,10 @@ export function SolanaProviders({ children }: { children: ReactNode }) {
   // Connect errors (from the wallet picker or autoConnect) only reach this
   // handler; without it they'd be a console line and a button that does nothing.
   const onError = useCallback((error: WalletError) => {
+    console.error("[wallet]", error);
     const { text, quiet } = describeWalletError(error);
     if (quiet) toast(text);
-    else toast.error(text);
+    else toast.error(text, { duration: 12_000 });
   }, []);
   return (
     <ConnectionProvider endpoint={RPC_URL} config={{ commitment: "confirmed" }}>

@@ -79,6 +79,19 @@ describe("describeWalletError", () => {
     );
     expect(describeWalletError({ message: "Simulation failed: custom program error: 0x1775" }).text).toMatch(/lender/);
   });
+  test("a wallet on the wrong network (blockhash or program unknown there): turn on Testnet Mode", () => {
+    const wrong = "Phantom is on the wrong network. Turn on Settings → Developer Settings → Testnet Mode → Solana Devnet, then try again.";
+    for (const message of [
+      "Transaction simulation failed: Blockhash not found",
+      "Attempt to load a program that does not exist",
+      "failed to send transaction: Transaction simulation failed: This program may not be used for executing instructions",
+    ]) {
+      expect(describeWalletError({ name: "WalletSendTransactionError", message }).text, message).toBe(wrong);
+    }
+    expect(describeWalletError({ name: "WalletSendTransactionError", error: { message: "Blockhash not found" } }).text).toBe(wrong);
+    // A real expiry on the right network keeps its own message.
+    expect(describeWalletError(new Error("Signature x has expired: block height exceeded.")).text).toMatch(/expired/);
+  });
   test("not enough SOL", () => {
     expect(describeWalletError({ message: "Attempt to debit an account but found no record of a prior credit." }).text).toMatch(
       /Not enough devnet SOL/,

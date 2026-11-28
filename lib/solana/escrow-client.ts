@@ -207,7 +207,15 @@ export function describeWalletError(e: unknown): { text: string; quiet: boolean 
   if (/insufficient (funds|lamports)|debit an account but found no record of a prior credit/i.test(text)) {
     return { text: "Not enough devnet SOL in this wallet to cover the deposit and fees.", quiet: false };
   }
-  if (/blockhash not found|block height exceeded|expired/i.test(text)) {
+  // The transaction is built against devnet; a wallet set to another network
+  // doesn't know its blockhash, or the program, when it simulates or sends it.
+  if (/blockhash not found|program that does not exist|may not be used for executing instructions/i.test(text)) {
+    return {
+      text: "Phantom is on the wrong network. Turn on Settings → Developer Settings → Testnet Mode → Solana Devnet, then try again.",
+      quiet: false,
+    };
+  }
+  if (/block height exceeded|expired/i.test(text)) {
     return { text: "The transaction took too long and expired. Try again.", quiet: false };
   }
   if (/failed to fetch|network|timed? ?out|ECONNRESET/i.test(text)) {

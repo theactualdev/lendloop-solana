@@ -297,9 +297,11 @@ function NextStep({
     try {
       signature = await sendAndConfirm(connection, sendTransaction, publicKey, build(publicKey));
     } catch (e) {
+      // The wallet's own error, codes and all, for diagnosing what the toast summarises.
+      console.error(`[escrow] ${step} failed in the wallet or on-chain`, e);
       const { text, quiet } = describeWalletError(e);
       if (quiet) toast(text);
-      else toast.error(text);
+      else toast.error(text, { duration: 12_000 });
       lock.current = false;
       setBusy(null);
       return;
@@ -311,7 +313,10 @@ function NextStep({
       });
     } catch (e) {
       // The transaction landed; only the bookkeeping failed. "Check on-chain" picks it up later.
-      toast.error(`${messageFor(e)} The transaction did go through; use "Check on-chain" in a moment.`);
+      console.error(`[escrow] ${step} landed (${signature}) but verification failed`, e);
+      toast.error(`${messageFor(e)} The transaction did go through; use "Check on-chain" in a moment.`, {
+        duration: 12_000,
+      });
     } finally {
       lock.current = false;
       setBusy(null);
