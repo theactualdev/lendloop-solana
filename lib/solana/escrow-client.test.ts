@@ -8,6 +8,7 @@ import {
   loanPda,
   reclaimIx,
   releaseIx,
+  sendAndConfirm,
 } from "./escrow-client";
 import { PROGRAM_ID } from "./programId";
 
@@ -76,6 +77,56 @@ describe("describeWalletError", () => {
   test("not enough SOL", () => {
     expect(describeWalletError({ message: "Attempt to debit an account but found no record of a prior credit." }).text).toMatch(
       /Not enough devnet SOL/,
+    );
+  });
+});
+
+describe("sendAndConfirm", () => {
+  const ix = releaseIx(loanPda(terms.loanSeed, borrower), lender, borrower);
+  const send = async () => "sig111";
+  function fakeConnection(opts: {
+    confirm: () => Promise<{ value: { err: unknown } }>;
+    statuses: ({ confirmationStatus?: string; err: unknown } | null)[];
+  }) {
+    let call = 0;
+    return {
+      getLatestBlockhash: async () => ({ blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 100 }),
+      confirmTransaction: opts.confirm,
+      getSignatureStatuses: async () => ({ value: [opts.statuses[Math.min(call++, opts.statuses.length - 1)]] }),
+    } as unknown as import("@solana/web3.js").Connection;
+  }
+
+  test("a confirmation that times out but whose transaction landed counts as sent", async () => {
+    const connection = fakeConnection({
+      confirm: async () => {
+        throw Object.assign(new Error("Signature sig111 has expired: block height exceeded."), {
+          name: "TransactionExpiredBlockheightExceededError",
+        });
+      },
+      statuses: [{ confirmationStatus: "finalized", err: null }],
+    });
+    expect(await sendAndConfirm(connection, send, lender, ix)).toBe("sig111");
+  });
+
+  test("one that landed with an error is reported as failed on-chain", async () => {
+    const connection = fakeConnection({
+      confirm: async () => {
+        throw new Error("block height exceeded");
+      },
+      statuses: [{ confirmationStatus: "confirmed", err: { InstructionError: [0, { Custom: 6007 }] } }],
+    });
+    await expect(sendAndConfirm(connection, send, lender, ix)).rejects.toThrow(/Custom":6007/);
+  });
+
+  test("one that never landed still throws the original error", async () => {
+    const connection = fakeConnection({
+      confirm: async () => {
+        throw new Error("block height exceeded");
+      },
+      statuses: [null],
+    });
+    await expect(sendAndConfirm(connection, send, lender, ix, { statusChecks: 2, statusDelayMs: 1 })).rejects.toThrow(
+      /block height exceeded/,
     );
   });
 });

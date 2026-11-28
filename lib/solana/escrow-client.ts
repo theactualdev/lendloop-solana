@@ -112,21 +112,47 @@ export class TxFailedError extends Error {
  * Has the wallet sign and send one instruction, then waits for confirmation.
  * Returns the signature. Throws the wallet's error (see describeWalletError), or
  * TxFailedError if the transaction landed but failed.
+ *
+ * Confirmation can fail for a transaction that did land (a dropped websocket
+ * on a flaky network reports "block height exceeded"), so before giving up it
+ * asks for the signature's status directly. Telling someone to retry a
+ * transaction that went through would only get a refusal from the program.
  */
 export async function sendAndConfirm(
   connection: Connection,
   sendTransaction: SendTransaction,
   feePayer: PublicKey,
   ix: TransactionInstruction,
+  opts: { statusChecks?: number; statusDelayMs?: number } = {},
 ): Promise<string> {
   const { blockhash, lastValidBlockHeight } = await withRetry(() => connection.getLatestBlockhash("confirmed"));
   const tx = new Transaction({ feePayer, blockhash, lastValidBlockHeight }).add(ix);
   const signature = await sendTransaction(tx, connection);
-  const confirmation = await withRetry(() =>
-    connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed"),
-  );
-  if (confirmation.value.err) throw new TxFailedError(signature, JSON.stringify(confirmation.value.err));
-  return signature;
+  let confirmError: unknown;
+  try {
+    const confirmation = await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
+    if (confirmation.value.err) throw new TxFailedError(signature, JSON.stringify(confirmation.value.err));
+    return signature;
+  } catch (e) {
+    if (e instanceof TxFailedError) throw e;
+    confirmError = e;
+  }
+  const checks = opts.statusChecks ?? 6;
+  const delayMs = opts.statusDelayMs ?? 2000;
+  for (let i = 0; i < checks; i++) {
+    try {
+      const { value } = await connection.getSignatureStatuses([signature], { searchTransactionHistory: true });
+      const status = value[0];
+      if (status && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized")) {
+        if (status.err) throw new TxFailedError(signature, JSON.stringify(status.err));
+        return signature;
+      }
+    } catch (e) {
+      if (e instanceof TxFailedError) throw e;
+    }
+    if (i < checks - 1) await new Promise((r) => setTimeout(r, delayMs));
+  }
+  throw confirmError;
 }
 
 /** The escrow program's error codes (anchor/programs/lendloop_escrow/src/error.rs), from 6000. */

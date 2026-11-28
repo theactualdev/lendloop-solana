@@ -51,9 +51,18 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 4): Promise<T> {
 
 function loanPda(loanSeedHex: string, borrower: string): PublicKey {
   return PublicKey.findProgramAddressSync(
-    [Buffer.from("loan"), Buffer.from(fromHex(loanSeedHex)), new PublicKey(borrower).toBuffer()],
+    [new TextEncoder().encode("loan"), fromHex(loanSeedHex), new PublicKey(borrower).toBytes()],
     PROGRAM_ID,
   )[0];
+}
+
+/** A base58 string that decodes to a 64-byte Ed25519 signature. */
+function isSignature(value: string): boolean {
+  try {
+    return bs58.decode(value).length === 64;
+  } catch {
+    return false;
+  }
 }
 
 /** True when `tx` succeeded and calls this program's `state` instruction on `pda`. */
@@ -111,12 +120,18 @@ export const verify = action({
     const chainState = ESCROW_STATE_NAMES[onChain.state];
     if (!chainState) fail("ESCROW_UNVERIFIED", "unknown state");
 
+    // The signature only decides whether an explorer link is recorded: a bad or
+    // unknown one is ignored, and never stops the state from being applied.
     let tx: string | undefined;
-    if (signature !== undefined && /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(signature)) {
-      const parsed = await withRetry(() =>
-        connection.getParsedTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }),
-      );
-      if (isInstructionOn(parsed, pda, chainState)) tx = signature;
+    if (signature !== undefined && isSignature(signature)) {
+      try {
+        const parsed = await withRetry(() =>
+          connection.getParsedTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }),
+        );
+        if (isInstructionOn(parsed, pda, chainState)) tx = signature;
+      } catch {
+        tx = undefined;
+      }
     }
 
     const { status } = await ctx.runMutation(internal.escrowRecords.applyChainState, {

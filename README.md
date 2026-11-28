@@ -25,10 +25,10 @@ Stack: Next.js 16 (App Router), Clerk, Convex, n8n, TypeScript, Tailwind v4 and 
 
 | | |
 |---|---|
-| Program (devnet) | [`GYq3k646oa2rDHHiC6oAZvbcX5S8JwMoG2R1PS8C9q3G`](https://explorer.solana.com/address/GYq3k646oa2rDHHiC6oAZvbcX5S8JwMoG2R1PS8C9q3G?cluster=devnet) |
+| Program (devnet) | [`GYq3k646oa2rDHHiC6oAZvbcX5S8JwMoG2R1PS8C9q3G`](https://explorer.solana.com/address/GYq3k646oa2rDHHiC6oAZvbcX5S8JwMoG2R1PS8C9q3G?cluster=devnet), deployed 27 Nov 2026 ([transaction](https://explorer.solana.com/tx/2Gdv7qxFPzFSiWtz8uwfDDSjfvrQ7xgPvHCKxCFMddxForf9Kd2DXW26cKWnJdcAC8rsbmy9LVYffmsuipcqu4dp?cluster=devnet)); its IDL is published on-chain (`anchor idl fetch GYq3…9q3G --provider.cluster devnet`) |
 | Source | [`anchor/programs/lendloop_escrow`](anchor/programs/lendloop_escrow) (Anchor 1.1.2, Rust) |
 | IDL | [`lib/solana/idl.json`](lib/solana/idl.json) |
-| Tests | 25 LiteSVM tests in [`anchor/programs/lendloop_escrow/tests/escrow.rs`](anchor/programs/lendloop_escrow/tests/escrow.rs) |
+| Tests | 25 LiteSVM tests in [`anchor/programs/lendloop_escrow/tests/escrow.rs`](anchor/programs/lendloop_escrow/tests/escrow.rs); a devnet end-to-end check in [`scripts/devnet/escrow.e2e.ts`](scripts/devnet/escrow.e2e.ts) |
 | What changed during the event | [`pre-hackathon...main`](https://github.com/theactualdev/lendloop-solana/compare/pre-hackathon...main) |
 
 ### How a loan works now
@@ -99,6 +99,12 @@ solana program deploy target/deploy/lendloop_escrow.so \
 ```
 
 The program keypair is not in the repo; deploying a fresh copy needs a new keypair and `anchor keys sync`, then the new address in `convex/lib/escrow.ts` and `lib/solana/idl.json`.
+
+**Devnet end-to-end check.** `npm run test:devnet` sends every instruction to the deployed program with the app's own client code (`lib/solana/escrow-client.ts`) and runs the app's server check (`escrow.verify`) against each real account: fund then release, a claim refused during the grace period then accepted after it, a late claim refused and a reclaim accepted, a past due time refused, and terms that differ from Convex refused. It needs two funded devnet keypair files:
+
+```bash
+E2E_LENDER_KEY=lender.json E2E_BORROWER_KEY=borrower.json npm run test:devnet
+```
 
 ### Demo script
 
