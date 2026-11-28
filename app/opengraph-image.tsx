@@ -10,7 +10,7 @@ export const size = { width: OG_IMAGE.width, height: OG_IMAGE.height };
 export const contentType = OG_IMAGE.type;
 
 const WORD = "LendLoop";
-const CAPTION = "NEIGHBORHOOD TOOL LIBRARY";
+const CAPTION = "TOOL LIBRARY · DEPOSITS ON SOLANA";
 const TAGLINE = "Borrow what you need. Lend what you don't.";
 
 /**

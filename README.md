@@ -9,7 +9,7 @@
 
 **Borrow what you need. Lend what you don't.**
 
-**Live demo of the pre-hackathon board: <https://lendloop-eight-flame.vercel.app>.**
+**Live demo: <https://lendloop-solana.vercel.app>** (Solana devnet; use a Phantom wallet with Testnet Mode on). The pre-hackathon board is still at <https://lendloop-eight-flame.vercel.app>.
 
 LendLoop is a neighborhood tool-lending board. Neighbors list the tools they are willing to lend, ask to borrow each other's tools for a date range, and approve or decline the requests they receive. n8n handles the automation: an email when a request is created or changes status, and a daily reminder for overdue loans. Both directions are signed, retried and idempotent.
 
@@ -25,6 +25,7 @@ Stack: Next.js 16 (App Router), Clerk, Convex, n8n, TypeScript, Tailwind v4 and 
 
 | | |
 |---|---|
+| Live demo | <https://lendloop-solana.vercel.app> |
 | Program (devnet) | [`GYq3k646oa2rDHHiC6oAZvbcX5S8JwMoG2R1PS8C9q3G`](https://explorer.solana.com/address/GYq3k646oa2rDHHiC6oAZvbcX5S8JwMoG2R1PS8C9q3G?cluster=devnet), deployed 27 Nov 2026 ([transaction](https://explorer.solana.com/tx/2Gdv7qxFPzFSiWtz8uwfDDSjfvrQ7xgPvHCKxCFMddxForf9Kd2DXW26cKWnJdcAC8rsbmy9LVYffmsuipcqu4dp?cluster=devnet)); its IDL is published on-chain (`anchor idl fetch GYq3…9q3G --provider.cluster devnet`) |
 | Source | [`anchor/programs/lendloop_escrow`](anchor/programs/lendloop_escrow) (Anchor 1.1.2, Rust) |
 | IDL | [`lib/solana/idl.json`](lib/solana/idl.json) |

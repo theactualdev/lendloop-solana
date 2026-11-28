@@ -27,6 +27,7 @@ import {
   structuredData,
 } from "@/lib/site";
 import { cn } from "@/lib/utils";
+import { ESCROW_PROGRAM_ID, explorerAddress } from "@/convex/lib/escrow";
 
 /*
  * Public landing page (screen D1). Static parts prerender into the shell.
@@ -40,18 +41,20 @@ const GUTTER = "px-[clamp(16px,4vw,48px)]";
 
 export const metadata = pageMetadata({ title: SITE_TITLE, description: SITE_DESCRIPTION, path: "/" });
 
+const SOURCE_URL = "https://github.com/theactualdev/lendloop-solana";
+
 const STEPS = [
   {
     title: "List what you'll lend",
-    body: "Add a tool you're happy to share: its name, category, condition and a short description.",
+    body: "Add a tool you're happy to share, and set the small deposit a borrower locks while it's out.",
   },
   {
     title: "Ask for the days you need",
-    body: "Find a tool on the board, see when it's free, and pick your dates.",
+    body: "Find a tool on the board, see when it's free, and pick your dates. Link a Solana wallet first: that's where the deposit comes from.",
   },
   {
-    title: "The owner says yes or no",
-    body: "LendLoop emails the right person at each step, and nudges borrowers when something's late back.",
+    title: "Deposit in, tool out",
+    body: "When the owner says yes, the deposit goes into an escrow on Solana, not to LendLoop or the owner. It comes back when the tool does; if the tool is overdue past a grace period, the owner can claim it.",
   },
 ];
 
@@ -92,8 +95,9 @@ export default function LandingPage() {
               Borrow what you need. Lend what you don&apos;t.
             </h1>
             <p className="mt-[26px] max-w-[44ch] text-[19px] leading-[1.55] text-pretty text-ink-soft">
-              Neighbors list the tools they&apos;re happy to lend. Ask for the days you need one,
-              and the owner says yes or no.
+              Neighbors list the tools they&apos;re happy to lend. Ask for the days you need one, and
+              when the owner says yes, you lock a small refundable deposit in an escrow on Solana. It
+              comes back when the tool does.
             </p>
             <div className="mt-[34px]">
               <AuthSwitch
@@ -149,7 +153,7 @@ export default function LandingPage() {
               />
             </IndexCard>
             <p className="relative mt-5 px-2.5 text-center text-sm leading-snug text-ink-muted">
-              A demo project &mdash; try it with friends.
+              A Dev3pack demo on Solana devnet &mdash; no real money moves.
             </p>
           </div>
         </div>
@@ -186,6 +190,12 @@ export default function LandingPage() {
             already owns a complete workshop. It&apos;s just scattered across a dozen garages, and
             nobody kept the catalog.
           </p>
+          <p className="mt-4 text-[18px] leading-[1.6] text-pretty text-ink-soft">
+            This version was built for the Dev3pack hackathon. A reminder email is easy to ignore, so
+            the deposit does the reminding: it sits in an escrow program on Solana devnet, the
+            lender releases it on return, and every loan&apos;s outcome stays on-chain for anyone to
+            check. Devnet only, so no real money moves.
+          </p>
           <ul role="list" className="mt-5 flex flex-wrap gap-x-6 gap-y-2 font-medium">
             {AUTHOR.portfolio && (
               <li>
@@ -197,6 +207,16 @@ export default function LandingPage() {
             <li>
               <a href={AUTHOR.github} className="text-violet underline underline-offset-4">
                 GitHub
+              </a>
+            </li>
+            <li>
+              <a href={SOURCE_URL} className="text-violet underline underline-offset-4">
+                Source code
+              </a>
+            </li>
+            <li>
+              <a href={explorerAddress(ESCROW_PROGRAM_ID)} className="text-violet underline underline-offset-4">
+                The escrow program on devnet
               </a>
             </li>
           </ul>

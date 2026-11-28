@@ -9,7 +9,7 @@ import type { Metadata } from "next";
 export const SITE_NAME = "LendLoop";
 export const SITE_TITLE = "LendLoop · Borrow and lend tools with your neighbors";
 export const SITE_DESCRIPTION =
-  "A free neighborhood tool library: neighbors list the tools they're happy to lend, ask for the days they need one, and the owner says yes or no.";
+  "A neighborhood tool library where a refundable deposit, held in an escrow on Solana, is what brings tools back. Built for Dev3pack.";
 
 export const PRIVACY_TITLE = "Privacy policy · LendLoop";
 export const PRIVACY_DESCRIPTION =
@@ -20,7 +20,7 @@ export const OG_IMAGE = {
   url: "/opengraph-image",
   width: 1200,
   height: 630,
-  alt: "LendLoop, a neighborhood tool library",
+  alt: "LendLoop, a neighborhood tool library with deposits in a Solana escrow",
   type: "image/png",
 };
 
