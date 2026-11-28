@@ -18,7 +18,11 @@ const MONO_LABEL = "font-mono text-[11px] font-semibold tracking-[0.12em] text-i
 
 type Source = "chain" | "convex";
 
-export function useReputation(wallet: string | null): { reputation: Reputation | null; source: Source | null } {
+/** `refreshKey`: re-read when it changes, e.g. a loan's status after a release or claim. */
+export function useReputation(
+  wallet: string | null,
+  refreshKey?: string,
+): { reputation: Reputation | null; source: Source | null } {
   const { connection } = useConnection();
   const [chain, setChain] = useState<{ wallet: string; value: Reputation | null; failed: boolean } | null>(null);
   const fallback = useQuery(api.users.reputation, wallet && chain?.failed ? { wallet } : "skip");
@@ -33,7 +37,7 @@ export function useReputation(wallet: string | null): { reputation: Reputation |
     return () => {
       live = false;
     };
-  }, [connection, wallet]);
+  }, [connection, wallet, refreshKey]);
 
   if (!wallet || chain?.wallet !== wallet) return { reputation: null, source: null };
   if (chain.value) return { reputation: chain.value, source: "chain" };
@@ -69,8 +73,16 @@ function Counts({ tally, role }: { tally: Tally; role: "borrower" | "lender" }) 
   );
 }
 
-export function ReputationPanel({ wallet, emptyText }: { wallet: string | null; emptyText: string }) {
-  const { reputation, source } = useReputation(wallet);
+export function ReputationPanel({
+  wallet,
+  emptyText,
+  refreshKey,
+}: {
+  wallet: string | null;
+  emptyText: string;
+  refreshKey?: string;
+}) {
+  const { reputation, source } = useReputation(wallet, refreshKey);
   if (!wallet) return <p className="text-sm text-ink-muted">{emptyText}</p>;
   if (!reputation) return <p className="text-sm text-ink-muted">Reading the record from Solana…</p>;
   return (

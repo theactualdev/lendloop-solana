@@ -180,6 +180,7 @@ function LoanBody({ loanId }: { loanId: Id<"loans"> }) {
           <ReputationPanel
             wallet={loan.viewerRole === "lender" ? loan.borrower.wallet : loan.lender.wallet}
             emptyText="No wallet linked yet."
+            refreshKey={loan.status}
           />
         </IndexCard>
       </div>
