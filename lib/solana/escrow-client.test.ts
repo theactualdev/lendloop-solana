@@ -65,6 +65,11 @@ describe("describeWalletError", () => {
       quiet: true,
     });
   });
+  test("a connect that fails with Phantom's 'Unexpected error': unlock it, close the side panel", () => {
+    expect(describeWalletError({ name: "WalletConnectionError", message: "Unexpected error" }).text).toMatch(
+      /couldn't connect.*side panel/,
+    );
+  });
   test("-32603: the Phantom side-panel advice", () => {
     expect(describeWalletError({ error: { code: -32603, message: "Unexpected error" } }).text).toMatch(/side panel/);
   });

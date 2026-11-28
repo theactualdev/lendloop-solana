@@ -5,6 +5,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "next dev",
+    "dev:app": "concurrently -n next,convex -c blue,magenta \"next dev\" \"convex dev --typecheck=disable\"",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

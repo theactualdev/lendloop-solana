@@ -186,6 +186,13 @@ export function describeWalletError(e: unknown): { text: string; quiet: boolean 
   if (codes.includes(4001) || /user rejected|rejected the request/i.test(text)) {
     return { text: "You cancelled in your wallet. Nothing was sent.", quiet: true };
   }
+  const connecting = layers.some((l) => l.name === "WalletConnectionError");
+  if (connecting && (codes.includes(-32603) || /unexpected error/i.test(text))) {
+    return {
+      text: "Phantom couldn't connect. Unlock it, and if it's open as a side panel, close the panel, reload the page and try again.",
+      quiet: false,
+    };
+  }
   if (codes.includes(-32603)) {
     return {
       text: "Phantom couldn't sign. If Phantom is open as a side panel, close it, reload the page and try again.",
