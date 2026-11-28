@@ -112,7 +112,7 @@ E2E_LENDER_KEY=lender.json E2E_BORROWER_KEY=borrower.json npm run test:devnet
 1. Ade lists a cordless drill with a 0.05 SOL deposit; Bisi asks to borrow it for 3 days; Ade approves.
 2. Bisi opens the loan, clicks "Deposit 0.05 SOL to activate" and signs in Phantom. The loan page shows the escrow account, its live state and the transaction.
 3. Ade clicks "Confirm returned": the SOL goes back to Bisi, and the account stays on-chain in state Released.
-4. The overdue path, live: `npx convex run demo:shortLoan '{"toolShortCode":"PWR 001","borrowerEmail":"<bisi>"}'` creates today's approval, due in 3 minutes with a 1-minute grace. Bisi funds it; a few minutes later Ade's "Claim deposit" unlocks and the SOL goes to Ade. `npx convex run email/reminders:sendDirectReminders` sends Ade the "deposit is claimable" email without waiting for 09:00.
+4. The overdue path, live: `npx convex run demo:shortLoan '{"toolShortCode":"PWR 001","borrowerEmail":"<bisi>","dueInSecs":300}'` creates today's approval, due in 5 minutes (the default is 3) with a 1-minute grace. Bisi funds it before the due time; a minute after it, Ade's "Claim deposit" unlocks and the SOL goes to Ade. `npx convex run email/reminders:sendDirectReminders` sends Ade the "deposit is claimable" email without waiting for 09:00.
 5. `/wallet` shows each member's record, read from the chain.
 
 Demo rule: don't dock Phantom as a side panel; signing fails there with `-32603` (the app says so).
