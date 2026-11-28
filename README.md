@@ -370,12 +370,12 @@ After changing a workflow in the n8n editor, stop n8n, run `npm run n8n:export` 
 | `N8N_REQUEST_WEBHOOK_URL` | Convex env | Where the outbox posts loan events | `http://127.0.0.1:5678/webhook/lendloop/loan-events`; `npx convex env set` |
 | `LENDLOOP_TO_N8N_SECRET` | `.env.secrets` → Convex env and n8n credential "LendLoop → n8n" | HS256 key for Convex → n8n tokens | 32 random bytes, base64 (step 2); `npx convex env set --from-file` and `npm run n8n:credentials` |
 | `N8N_TO_LENDLOOP_SECRET` | `.env.secrets` → Convex env and n8n credential "n8n → LendLoop" | HS256 key for n8n → Convex tokens | Same as above |
-| `EMAIL_TRANSPORT` | Convex env (hosted-demo) | `n8n` (default when unset) or `brevo`: send email through n8n or straight from Convex. Any other value fails deliveries with `config: unknown EMAIL_TRANSPORT` | `brevo` on the hosted demo |
-| `BREVO_API_KEY` | Convex env (hosted-demo) | Brevo API key (not an SMTP key), used only when `EMAIL_TRANSPORT=brevo` | Brevo dashboard → SMTP & API → API keys |
-| `MAIL_FROM` | Convex env (hosted-demo) | Sender address; must be verified in Brevo | Your verified sender |
-| `MAIL_FROM_NAME` | Convex env (hosted-demo, optional) | Sender name | Default `LendLoop` |
-| `APP_URL` | Convex env (hosted-demo) | Links in the emails the direct path sends (n8n reads its own `APP_URL`) | The Vercel URL, no trailing slash |
-| `ADMIN_ALERT_EMAIL` | Convex env (hosted-demo, optional) | Gets an alert when a day's direct reminders fail (on n8n this lives in `.env.n8n`) | Any address |
+| `EMAIL_TRANSPORT` | Convex env (hosted) | `n8n` (default when unset) or `brevo`: send email through n8n or straight from Convex. Any other value fails deliveries with `config: unknown EMAIL_TRANSPORT` | `brevo` on the hosted demo |
+| `BREVO_API_KEY` | Convex env (hosted) | Brevo API key (not an SMTP key), used only when `EMAIL_TRANSPORT=brevo` | Brevo dashboard → SMTP & API → API keys |
+| `MAIL_FROM` | Convex env (hosted) | Sender address; must be verified in Brevo | Your verified sender |
+| `MAIL_FROM_NAME` | Convex env (hosted, optional) | Sender name | Default `LendLoop` |
+| `APP_URL` | Convex env (hosted) | Links in the emails the direct path sends (n8n reads its own `APP_URL`) | The Vercel URL, no trailing slash |
+| `ADMIN_ALERT_EMAIL` | Convex env (hosted, optional) | Gets an alert when a day's direct reminders fail (on n8n this lives in `.env.n8n`) | Any address |
 | `NEXT_PUBLIC_SOLANA_RPC_URL` | `.env.local` / Vercel (optional) | The Solana RPC the browser uses; the CSP allows its origin too | Default `https://api.devnet.solana.com` |
 | `SOLANA_RPC_URL` | Convex env (optional) | The RPC `escrow.verify` reads loan accounts from | Default `https://api.devnet.solana.com` |
 | `N8N_USER_FOLDER` | `.env.n8n` | n8n's data folder: the SQLite database and encrypted credentials end up in `.n8n/` (git-ignored) | `./.n8n` |
@@ -396,34 +396,29 @@ After changing a workflow in the n8n editor, stop n8n, run `npm run n8n:export` 
 
 ## Hosting the demo
 
-This branch can send email without n8n: set the Convex variable `EMAIL_TRANSPORT=brevo` and `convex/email/` sends through Brevo's HTTP API. With it unset (or `n8n`) the code behaves as on `main`. Steps, in order:
+LendLoop Solana is hosted on its own Convex project and its own Vercel project, deployed from `main`. It shares nothing with the original LendLoop demo: no deploy key, no Vercel project. Email goes straight from Convex through Brevo (`EMAIL_TRANSPORT=brevo`), so no n8n is needed. Steps, in order:
 
-1. **Accounts.** Create a Convex, a Vercel and a Brevo account. All three are free and need no card.
-2. **Brevo.** Verify the sender address you will use as `MAIL_FROM` (look for Senders, Domains & Dedicated IPs). Then create an **API key**: look for SMTP & API → API keys (not an SMTP key). If Brevo blocks calls from unrecognised IPs, turn IP blocking off (look for Security → Authorised IPs), because Convex Cloud has no fixed IP. Brevo renames menus now and then, so check its current docs.
-3. **Convex.** Create the project, then set these production environment variables (dashboard → Settings → Environment Variables, or `npx convex env set --prod`):
-   - `CLERK_JWT_ISSUER_DOMAIN`: the Clerk Frontend API URL;
-   - `EMAIL_TRANSPORT=brevo`;
-   - `BREVO_API_KEY`;
-   - `MAIL_FROM`: the verified sender address;
-   - `MAIL_FROM_NAME` (optional, default `LendLoop`);
-   - `APP_URL`: the Vercel URL, filled in after step 4, with no trailing slash;
-   - `ADMIN_ALERT_EMAIL` (optional): gets a message when a day's reminders fail.
+1. **Accounts.** Convex, Vercel and Brevo; all three have free tiers with no card.
+2. **Brevo.** Verify the sender address you will use as `MAIL_FROM` (Senders, Domains & Dedicated IPs), then create an **API key** (SMTP & API → API keys, not an SMTP key). If Brevo blocks calls from unrecognised IPs, turn IP blocking off (Security → Authorised IPs): Convex Cloud has no fixed IP.
+3. **Convex.** In the dashboard, create a **new project** (for example `lendloop-solana`). In its production deployment, set these environment variables (Settings → Environment Variables):
+   - `CLERK_JWT_ISSUER_DOMAIN`: the Clerk instance's Frontend API URL (step 5);
+   - `EMAIL_TRANSPORT=brevo`, `BREVO_API_KEY`, `MAIL_FROM`, and optionally `MAIL_FROM_NAME` (default `LendLoop`);
+   - `APP_URL`: the Vercel production URL from step 4, with no trailing slash (the emails link to `/loans/<id>`);
+   - optionally `ADMIN_ALERT_EMAIL` (told when a day's reminders fail) and `SOLANA_RPC_URL` (default devnet's public RPC).
 
-   Do not set `N8N_TO_LENDLOOP_SECRET`: with it unset, every `/automation/*` route answers 401. Then generate a production deploy key (Settings → URL & Deploy Key).
-4. **Vercel.** Import the GitHub repo. On the import screen, set the build command to `npx convex deploy --cmd 'npm run build'` and add the env vars `CONVEX_DEPLOY_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` (use Clerk's copy buttons; a hand-copied secret key can come out truncated). Deploy. That first build is of `main`, because Vercel always starts from the default branch; it is replaced in a moment. Then, in the project's settings:
-   - **Environment Variables:** limit `CONVEX_DEPLOY_KEY` to **Production** only (untick Preview and Development). A production deploy key deploys to the production backend from any build, so if preview builds had it, a push to `main` would replace the live functions with main's n8n-only code.
-   - **Environments → Production → Branch Tracking:** set the branch to `hosted-demo`. (Older Vercel layouts had this under Settings → Git.)
-   - **Build and Deployment → Ignored Build Step:** choose **Only build production**, so pushes to `main` start no preview builds, which would fail without the deploy key anyway.
-   - Dismiss the "Redeploy" prompt after editing variables: it would rebuild `main`. A push to `hosted-demo` starts the first real deploy.
-   - **Domains:** note the production address (`https://<name>.vercel.app`). Share that one; other deployment URLs ask visitors to log in to Vercel. Set it as `APP_URL` in Convex, with no trailing slash.
-5. **Clerk.** The existing development instance works as it is: its session-token claims and Convex integration are per instance and already set. It shows a "Development mode" badge.
-6. **First admin.** Sign in on the live site. In the Convex dashboard go to Functions → `users:setRole` and run it with your email and `"admin"`.
-7. **No seed on production.** The demo neighbours have `@example.test` addresses and nobody could approve their loans. List a few tools yourself.
-8. **Keeping in sync.** `git switch hosted-demo && git merge main`.
-9. **Limits.** Brevo's free plan allows 300 emails a day. Vercel Hobby is for non-commercial use. Convex is on its free tier.
-10. **Search engines (optional).** In Google Search Console, add a **URL-prefix** property for the production address (a Domain property needs DNS records, which a `vercel.app` address can't have). Choose the **HTML tag** method and set the tag's `content` value as the Vercel variable `GOOGLE_SITE_VERIFICATION` (Production). The tag is built into the pages, so push to `hosted-demo` to redeploy, then click Verify and submit `sitemap.xml` under Sitemaps. Bing Webmaster Tools can import the site from Search Console. After each deploy, `npm run check:seo -- https://<name>.vercel.app` should pass.
+   Don't set `N8N_TO_LENDLOOP_SECRET`: with it unset, every `/automation/*` route answers 401. Then generate a **production deploy key** (Settings → URL & Deploy Key).
+4. **Vercel.** Import the GitHub repo `theactualdev/lendloop-solana` as a **new project**. Set the build command to `npx convex deploy --cmd 'npm run build'` and add:
+   - `CONVEX_DEPLOY_KEY`: the key from step 3, scoped to **Production** only, so a preview build can't redeploy the live backend;
+   - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` (use Clerk's copy buttons; a hand-copied secret key can come out truncated);
+   - optionally `NEXT_PUBLIC_SOLANA_RPC_URL` (default devnet's public RPC; the CSP allows whatever origin you set).
 
-Daily overdue reminders run from a Convex cron at 09:00 UTC (`convex/email/reminders.ts`) when the transport is `brevo`; n8n's schedule is not involved. A run sends at most 40 reminders and records each one right after its send; the rest wait for the next run, and a `deferred` entry appears under admin "Needs attention".
+   Under Build and Deployment → Ignored Build Step, choose **Only build production**. Deploy, then note the production address (`https://<name>.vercel.app`) under Domains and set it as `APP_URL` in Convex.
+5. **Clerk.** Use a Clerk instance with the Convex integration on and the session-token claims from [Local setup, step 3](#3-set-up-clerk). A development instance works as it is (it shows a "Development mode" badge).
+6. **First admin.** Sign in on the live site, then in the Convex dashboard run `users:setRole` with your email and `"admin"`.
+7. **Demo data.** Don't run `seed:demo` in production: its neighbours have no wallets and `@example.test` emails. Sign in as two real members (the demo uses Ade and Bisi), link a devnet Phantom wallet for each on `/wallet`, and list a few tools.
+8. **Limits.** Brevo's free plan allows 300 emails a day; Vercel Hobby is for non-commercial use; Convex is on its free tier; Solana is devnet only.
+
+Daily overdue reminders and the lender's "deposit is claimable" email run from a Convex cron at 09:00 UTC (`convex/email/reminders.ts`). Run it by hand with `npx convex run --prod email/reminders:sendDirectReminders`. A run sends at most 40 of each and records each one right after its send.
 
 **Retry now on a stuck pending row can send a duplicate** if Brevo already accepted the email (the database write after the send is the only thing that can be missing), so check Brevo's transactional logs first.
 
