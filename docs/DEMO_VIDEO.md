@@ -1,6 +1,6 @@
 # Demo video script (under 3 minutes)
 
-Two browser profiles side by side: **Ade** (lender) on the left, **Bisi** (borrower) on the right, each signed in to LendLoop with a devnet Phantom wallet linked. Phantom open as a pop-up, never docked as a side panel.
+Record with **two Chrome profiles side by side**, so there's no signing out between steps: **dami** (the lender, "Ade" below) in one window and **Bisi** (the borrower) in the other. Each profile has its own Phantom, with Testnet Mode → Solana Devnet on, open as a pop-up and never docked as a side panel. Each member is signed in to LendLoop with that profile's wallet linked.
 
 ## Before recording
 

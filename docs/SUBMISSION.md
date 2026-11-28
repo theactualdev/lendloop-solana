@@ -56,3 +56,7 @@ Solana devnet · Anchor 1.1.2 (Rust) · LiteSVM tests · `@solana/web3.js` and w
 
 - Nothing on-chain proves a tool came back, so a lender could claim the deposit for a returned tool after the grace period; disputes are out of scope.
 - Devnet only, native SOL only.
+
+## Future work
+
+- Deposit at request time, with on-chain accept and a borrower refund before acceptance. Today no money moves until the owner says yes, which also means a declined or ignored request never locks funds.
